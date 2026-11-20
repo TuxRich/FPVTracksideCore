@@ -24,6 +24,9 @@ namespace UI.Nodes
         public bool IsOnReplay { get { return ReplayNode == Showing; } }
         public bool ReplayAvailable { get { return replayButton.Enabled; } }
         public bool RSSIAvailable { get { return rssiButton.Visible; } }
+
+        // The Photo Booth is only there with a camera assigned to it. Never on a review PC.
+        public bool PhotoBoothAvailable { get { return PhotoBoothButton != null && PhotoBoothButton.Visible; } }
         public bool IsOnChanelList { get { return pilotChanelList == Showing; } }
         public bool IsOnLapCount { get { return LapCountSummaryNode == Showing; } }
         public bool IsOnLapRecords { get { return LapRecordsSummaryNode == Showing; } }
@@ -60,6 +63,9 @@ namespace UI.Nodes
 
         // The race ShowReplay is opening, so the race change doesn't show it as well.
         private Race openingReplay;
+
+        // Whether this platform does video at all.
+        private bool hasVideo;
 
 
         public TracksideTabbedMultiNode(EventManager eventManager, VideoManager videoManager, SoundManager soundManager, RoundsNode rounds, SceneManagerNode sceneManagerContent, TabButtonsNode tabButtons, KeyboardShortcuts keyMapper)
@@ -126,16 +132,16 @@ namespace UI.Nodes
             TextButtonNode patreonsButton = AddTab("Patreons", patreonsNode, ShowPatreons);
 
             replayButton.Enabled = false;
-            PhotoBoothButton.Visible = platformTools.HasFeature(PlatformFeature.Video);
+            hasVideo = platformTools.HasFeature(PlatformFeature.Video);
 
             UpdateRSSIVisible();
+            UpdatePhotoBoothVisible();
 
             // Multi-PC review: a review PC just reviews races. Races open as replays rather than live.
             if (IsReviewPC)
             {
                 liveButton.Visible = false;
                 channelListButton.Visible = false;
-                PhotoBoothButton.Visible = false;
                 patreonsButton.Visible = false;
 
                 ShowRounds();
@@ -174,6 +180,27 @@ namespace UI.Nodes
         private void UpdateRSSIVisible()
         {
             rssiButton.Visible = eventManager.RaceManager.TimingSystemManager.HasSpectrumAnalyser && !IsReviewPC;
+        }
+
+        // The Photo Booth tab is hidden until a video source is assigned to it (Video Settings), as without one it has
+        // nothing to show. Called once the video settings have been loaded, and again whenever they change.
+        public void UpdatePhotoBoothVisible()
+        {
+            if (PhotoBoothButton == null)
+                return;
+
+            bool available = hasVideo && !IsReviewPC && VideoManager.HasPhotoBooth;
+            if (PhotoBoothButton.Visible != available)
+            {
+                PhotoBoothButton.Visible = available;
+                TabButtonsNode.RequestLayout();
+            }
+
+            // Its camera has just been taken away in the video settings.
+            if (!available && Showing == PhotoBooth)
+            {
+                ShowRounds();
+            }
         }
 
         private void UpdateReplayButton(Race race)
@@ -339,8 +366,8 @@ namespace UI.Nodes
 
         public void ShowPhotoBooth()
         {
-            // Hidden on a review PC, but taking a pilot's photo from the pilot list would still show it.
-            if (IsReviewPC)
+            // Hidden on a review PC and without a camera assigned to it, and not to be shown some other way then.
+            if (!PhotoBoothAvailable)
                 return;
 
             Show(PhotoBooth);

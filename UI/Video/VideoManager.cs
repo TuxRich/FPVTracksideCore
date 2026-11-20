@@ -69,6 +69,9 @@ namespace UI.Video
 
         public int DeviceCount { get { return VideoConfigs.Count; } }
 
+        // Whether a video source has been assigned to the Photo Booth in the video settings, connected or not.
+        public bool HasPhotoBooth { get { return VideoConfigs.ToArray().Any(vc => vc != null && vc.VideoBounds != null && vc.HasPhotoBooth); } }
+
         public delegate void FrameSourceDelegate(FrameSource frameSource);
         public delegate void FrameSourcesDelegate(IEnumerable<FrameSource> frameSources);
 

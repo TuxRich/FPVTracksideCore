@@ -23,6 +23,9 @@ namespace UI.Nodes
         private ListNode<PilotChannelNode> listNode;
 
         public event PilotClickDelegate OnTakePhoto;
+
+        // Whether "Take photo" is offered: the Photo Booth needs a camera assigned to it.
+        public Func<bool> CanTakePhoto { get; set; }
         public event PilotClickDelegate OnPilotClick;
         public event PilotClickDelegate OnPilotChannelClick;
 
@@ -218,10 +221,13 @@ namespace UI.Nodes
                             eventManager.RemovePilot(pilot);
                         });
 
-                        mm.AddItem("Take photo", () =>
+                        if (CanTakePhoto == null || CanTakePhoto())
                         {
-                            OnTakePhoto?.Invoke(mouseInputEvent, pilot);
-                        });
+                            mm.AddItem("Take photo", () =>
+                            {
+                                OnTakePhoto?.Invoke(mouseInputEvent, pilot);
+                            });
+                        }
                     }
                 }
                 else

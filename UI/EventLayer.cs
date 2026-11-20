@@ -234,6 +234,7 @@ namespace UI
             pilotList.OnPilotClick += PilotList_OnPilotClick;
             pilotList.OnPilotChannelClick += PilotList_OnPilotChannelClick;
             pilotList.OnTakePhoto += TakePhoto;
+            pilotList.CanTakePhoto = () => TabbedMultiNode != null && TabbedMultiNode.PhotoBoothAvailable;
 
             centreContainer = new AnimatedRelativeNode();
             mainContainer.AddChild(centreContainer);
@@ -747,6 +748,9 @@ namespace UI
                     Logger.VideoLog.Log(this, "Loading the video devices took more than 60 s. Carrying on without them.");
                 }
             }
+
+            // The video settings say whether the Photo Booth has a camera. This leaves its tab if it no longer has.
+            TabbedMultiNode.UpdatePhotoBoothVisible();
 
             if (TabbedMultiNode.IsOnPhotoBooth)
             {

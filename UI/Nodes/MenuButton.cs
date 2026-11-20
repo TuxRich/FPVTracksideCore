@@ -153,6 +153,11 @@ namespace UI.Nodes
                 {
                     TextButtonNode tbn = kvp.Key;
                     Node n = kvp.Value;
+
+                    // A hidden tab isn't in use here, e.g. the Photo Booth without a camera.
+                    if (!tbn.Visible)
+                        continue;
+
                     tabs.AddItem(tbn.Text, () =>
                     {
                         tbn.ButtonNode.Click(null);

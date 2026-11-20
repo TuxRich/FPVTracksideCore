@@ -402,7 +402,7 @@ Similar in visual style to Launch but activates on a button press (see the key m
 
 ##### PhotoBooth
 
-For taking photos / clips of pilots to show on the pre-race scene.
+For taking photos / clips of pilots to show on the pre-race scene. The Photo Booth tab, and *Take photo* in the pilot list's menu, only show once a video source is assigned to PhotoBooth.
 
 
 ### Any USB Port

@@ -27,6 +27,7 @@ This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared w
 
 **Interface, stability and builds**
 - The auto runner shows the time left on its side button.
+- The Photo Booth tab, and *Take photo* in the pilot list's menu, only show when a video source is assigned to the Photo Booth. The *Open Tab* menu lists only the tabs that are showing.
 - Startup is about twice as fast, because only the active theme is loaded.
 - A drawing error no longer freezes the screen for 5 s or leaves images and rounds blank.
 - Loading the video devices can't hang the app when one of them can't be opened, and one failed job on the video worker thread no longer blocks or repeats the others.

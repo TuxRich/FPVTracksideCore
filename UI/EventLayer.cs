@@ -344,6 +344,10 @@ namespace UI
                 }
                 sceneManagerNode.SetScene(sceneManagerNode.Scene, true);
             };
+            MenuButton.ProfileSettingsSaved += () =>
+            {
+                TabbedMultiNode?.UpdateTabsVisible();
+            };
             MenuButton.EventEditor += EventEditor;
             MenuButton.DataDeleted += () =>
             {

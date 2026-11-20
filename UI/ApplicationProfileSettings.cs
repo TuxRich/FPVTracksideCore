@@ -298,6 +298,26 @@ namespace UI
         [DisplayName("Blank area for overlays")]
         public bool TopBlank { get; set; }
 
+        // BIRD build: tabs an event has no use for can be switched off. Taken up as soon as the settings are saved.
+        [Category("Tabs")]
+        [DisplayName("Show Lap Records")]
+        public bool ShowLapRecordsTab { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show Lap Count")]
+        public bool ShowLapCountTab { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show Points")]
+        public bool ShowPointsTab { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show Final Results")]
+        public bool ShowFinalResultsTab { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show Channel List")]
+        public bool ShowChannelListTab { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show Patreons")]
+        public bool ShowPatreonsTab { get; set; }
+
         [Category("Gate / LED POST notifications")]
         [NeedsRestart]
         public string NotificationSerialPort { get; set; }
@@ -437,6 +457,13 @@ namespace UI
             TopRaceTime = true;
             TopRemainingTime = true;
             TopClock = true;
+
+            ShowLapRecordsTab = true;
+            ShowLapCountTab = true;
+            ShowPointsTab = true;
+            ShowFinalResultsTab = true;
+            ShowChannelListTab = true;
+            ShowPatreonsTab = true;
 
             RemainingSecondsToAnnounce = new int[] { 0, 10, 30, 60 };
 

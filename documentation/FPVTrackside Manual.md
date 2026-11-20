@@ -562,6 +562,8 @@ General settings are where we store settings that are generally specific to the 
 
 Profiles settings contains most of the general purpose configuration settings you’re likely to want to change. Very similar to General settings, however they are also configurable with profiles.
 
+Under *Tabs* are switches for the tabs an event may have no use for: Lap Records, Lap Count, Points, Final Results, Channel List and Patreons. A tab that's switched off goes from the tab bar and the *Open Tab* menu, and its keyboard shortcut does nothing. The change is taken up as soon as the settings are saved.
+
 The idea is as a race directors you may run different “types” of events or re-use the same setup at multiple clubs. For example. You may run a Whoop night with a specific setup, and then a 5inch race day with a different setup. You can set these up as multiple Profiles on the Event Selection screen and then switch between these setups.
 
 

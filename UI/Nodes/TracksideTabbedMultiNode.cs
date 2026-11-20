@@ -54,6 +54,14 @@ namespace UI.Nodes
         private TextButtonNode replayButton;
         private TextButtonNode liveButton;
 
+        // The tabs that can be switched off in the application settings.
+        private TextButtonNode lapRecordsButton;
+        private TextButtonNode lapCountButton;
+        private TextButtonNode pointsButton;
+        private TextButtonNode finalResultsButton;
+        private TextButtonNode channelListButton;
+        private TextButtonNode patreonsButton;
+
         protected EventManager eventManager;
         private VideoManager VideoManager;
         private KeyboardShortcuts keyMapper;
@@ -122,34 +130,73 @@ namespace UI.Nodes
             liveButton = AddTab("Live", sceneManagerNode, ShowLive);
             replayButton = AddTab("Replay", ReplayNode, (mie) => { ShowReplay(); });
 
-            AddTab("Lap Records", LapRecordsSummaryNode, ShowTopLaps);
-            AddTab("Lap Count", LapCountSummaryNode, ShowLaps);
-            AddTab("Points", PointsSummaryNode, ShowPoints);
-            AddTab("Final Results", FinalResultsNode, ShowFinalResults);
-            TextButtonNode channelListButton = AddTab("Channel List", pilotChanelList, ShowPilotChannelList);
+            lapRecordsButton = AddTab("Lap Records", LapRecordsSummaryNode, ShowTopLaps);
+            lapCountButton = AddTab("Lap Count", LapCountSummaryNode, ShowLaps);
+            pointsButton = AddTab("Points", PointsSummaryNode, ShowPoints);
+            finalResultsButton = AddTab("Final Results", FinalResultsNode, ShowFinalResults);
+            channelListButton = AddTab("Channel List", pilotChanelList, ShowPilotChannelList);
             rssiButton = AddTab("RSSI Analyser", rssiNode, ShowAnalyser);
             PhotoBoothButton = AddTab("Photo Booth", PhotoBooth, ShowPhotoBooth);
-            TextButtonNode patreonsButton = AddTab("Patreons", patreonsNode, ShowPatreons);
+            patreonsButton = AddTab("Patreons", patreonsNode, ShowPatreons);
 
             replayButton.Enabled = false;
             hasVideo = platformTools.HasFeature(PlatformFeature.Video);
 
             UpdateRSSIVisible();
             UpdatePhotoBoothVisible();
+            UpdateTabsVisible();
 
             // Multi-PC review: a review PC just reviews races. Races open as replays rather than live.
             if (IsReviewPC)
             {
                 liveButton.Visible = false;
-                channelListButton.Visible = false;
-                patreonsButton.Visible = false;
-
-                ShowRounds();
             }
-            else
+
+            // The Patreons tab is the one an event opens on, unless it's not there.
+            if (TabShown(patreonsButton))
             {
                 ShowPatreons();
             }
+            else
+            {
+                ShowRounds();
+            }
+        }
+
+        // Tabs an event has no use for can be switched off in the application settings. A review PC has no Channel List
+        // or Patreons tab whatever they say. Called again when the settings are saved, so no restart is needed.
+        public void UpdateTabsVisible()
+        {
+            ApplicationProfileSettings settings = ApplicationProfileSettings.Instance;
+
+            SetTabVisible(lapRecordsButton, LapRecordsSummaryNode, settings.ShowLapRecordsTab);
+            SetTabVisible(lapCountButton, LapCountSummaryNode, settings.ShowLapCountTab);
+            SetTabVisible(pointsButton, PointsSummaryNode, settings.ShowPointsTab);
+            SetTabVisible(finalResultsButton, FinalResultsNode, settings.ShowFinalResultsTab);
+            SetTabVisible(channelListButton, pilotChanelList, settings.ShowChannelListTab && !IsReviewPC);
+            SetTabVisible(patreonsButton, patreonsNode, settings.ShowPatreonsTab && !IsReviewPC);
+
+            TabButtonsNode.RequestLayout();
+        }
+
+        private void SetTabVisible(TextButtonNode button, Node tab, bool visible)
+        {
+            if (button == null)
+                return;
+
+            button.Visible = visible;
+
+            // It's just been switched off while it was the one showing.
+            if (!visible && Showing == tab)
+            {
+                ShowRounds();
+            }
+        }
+
+        // A tab that's hidden isn't shown some other way either, e.g. by its keyboard shortcut.
+        private bool TabShown(TextButtonNode button)
+        {
+            return button != null && button.Visible;
         }
 
         private bool IsReviewPC { get { return eventManager.MultiPC.IsReviewPC; } }
@@ -257,8 +304,8 @@ namespace UI.Nodes
 
         public void ShowPatreons()
         {
-            // Hidden on a review PC, as are its keyboard shortcuts' tabs.
-            if (IsReviewPC)
+            // Hidden on a review PC, as are its keyboard shortcuts' tabs, and when switched off in the settings.
+            if (!TabShown(patreonsButton))
                 return;
 
             Show(patreonsNode);
@@ -273,6 +320,9 @@ namespace UI.Nodes
             //    baseGame.QuickLaunchWindow<LapRecordsSummaryNode>(eventManager, keyMapper);
             //    return;
             //}
+
+            if (!TabShown(lapRecordsButton))
+                return;
 
             if (LapRecordsSummaryNode.Visible)
             {
@@ -291,6 +341,9 @@ namespace UI.Nodes
             //    return;
             //}
 
+            if (!TabShown(pointsButton))
+                return;
+
             PointsSummaryNode.OrderByLast();
             PointsSummaryNode.Refresh();
             Show(PointsSummaryNode);
@@ -304,6 +357,9 @@ namespace UI.Nodes
             //    baseGame.QuickLaunchWindow<LapCountSummaryNode>(eventManager, keyMapper);
             //    return;
             //}
+
+            if (!TabShown(lapCountButton))
+                return;
 
             LapCountSummaryNode.OrderByLast();
             LapCountSummaryNode.Refresh();
@@ -328,6 +384,9 @@ namespace UI.Nodes
 
         public void ShowFinalResults(MouseInputEvent mie)
         {
+            if (!TabShown(finalResultsButton))
+                return;
+
             FinalResultsNode.Refresh();
             Show(FinalResultsNode);
         }
@@ -381,7 +440,8 @@ namespace UI.Nodes
 
         public void ShowPilotChannelList()
         {
-            if (IsReviewPC)
+            // Hidden on a review PC, and when switched off in the settings.
+            if (!TabShown(channelListButton))
                 return;
 
             //if (mie != null && mie.Button == MouseButtons.Middle)

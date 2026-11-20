@@ -32,6 +32,7 @@ This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared w
 - Text is drawn with Skia by default, which is 10-20 times faster than WPF, upstream's default on Windows. A profile from before is switched to Skia once, when it's next loaded. WPF can still be chosen: *Text Renderer* in the profile settings.
 - Changing tab no longer stalls for a forced garbage collection (40-50 ms on every change). That's now done in the background, and only after a replay is closed. The stage label down the side of the Rounds tab is no longer rendered again on every frame.
 - A drawing error no longer freezes the screen for 5 s or leaves images and rounds blank.
+- The striped row backgrounds of the results tables (Lap Records, Lap Count, Points, Final Results) scroll with their rows. They stayed still while the rows scrolled over them.
 - Loading the video devices can't hang the app when one of them can't be opened, and one failed job on the video worker thread no longer blocks or repeats the others.
 - A profile whose event folder can't be reached (e.g. a review profile pointing at a share that's offline) no longer closes the app: the default profile is loaded instead, with a message saying why. Errors on the window's message loop are logged rather than lost.
 - Stability fixes from event logs:

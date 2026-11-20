@@ -88,26 +88,6 @@ namespace Composition.Nodes
 
         public override void Draw(Drawer id, float parentAlpha)
         {
-            if (BackgroundColors != null)
-            {
-                DebugTimer.DebugStartTime(this);
-
-                int index = 0;
-
-                Texture2D[] textures = BackgroundColors.Select(c => id.TextureCache.GetTextureFromColor(c)).ToArray();
-
-                foreach (T child in Children)
-                {
-                    id.Draw(textures[index], child.Bounds, Color.White, 1);
-                    index++;
-
-                    if (index >= textures.Length)
-                        index = 0;
-                }
-
-                DebugTimer.DebugEndTime(this);
-            }
-
             //Not drawing base because we want to do manaual draw childrne..
             //base.Draw(id, parentAlpha);
 
@@ -127,6 +107,32 @@ namespace Composition.Nodes
             if (Scroller != null)
             {
                 id.Offset = new Point(0, -(int)Scroller.CurrentScrollPixels);
+            }
+
+            // The rows' backgrounds go where the rows go: scrolled and clipped as they are. Drawn before either was set,
+            // they stayed where they were while the rows scrolled over them.
+            if (BackgroundColors != null)
+            {
+                DebugTimer.DebugStartTime(this);
+
+                int index = 0;
+
+                Texture2D[] textures = BackgroundColors.Select(c => id.TextureCache.GetTextureFromColor(c)).ToArray();
+
+                foreach (T child in Children)
+                {
+                    Rectangle childBounds = child.Bounds;
+                    if (childBounds.Bottom + id.Offset.Y >= bounds.Y && childBounds.Y + id.Offset.Y <= bounds.Bottom)
+                    {
+                        id.Draw(textures[index], childBounds, Color.White, 1);
+                    }
+                    index++;
+
+                    if (index >= textures.Length)
+                        index = 0;
+                }
+
+                DebugTimer.DebugEndTime(this);
             }
 
             Node[] t = Children;

@@ -126,7 +126,9 @@ namespace Composition.Nodes
             // Has to be done because drawing children normally happens in base.
             DrawChildren(id, parentAlpha);
 
-            if (!OverrideHeight.HasValue && needsUpdate == UpdateTypes.None && height != Bounds.Height)
+            // The text's height is this node's width: it's on its side. Compared with the height, it never matched, and
+            // the text was rendered again on every frame.
+            if (!OverrideHeight.HasValue && needsUpdate == UpdateTypes.None && height != Bounds.Width)
             {
                 needsUpdate = UpdateTypes.Size;
             }

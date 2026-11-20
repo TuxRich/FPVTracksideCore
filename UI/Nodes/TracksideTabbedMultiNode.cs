@@ -540,8 +540,13 @@ namespace UI.Nodes
             }
 
             base.Show(node);
-            ReplayNode.CleanUp();
-            GC.Collect();
+
+            // A replay that's just been closed leaves its video to collect, so that's done now, but in the background
+            // and only then. A blocking collection on every tab change held up the start of each slide by 40-50 ms.
+            if (ReplayNode.CleanUp())
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+            }
         }
     }
 }

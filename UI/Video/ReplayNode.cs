@@ -234,8 +234,11 @@ namespace UI.Video
             return new IPlaybackFrameSource[0];
         }
 
-        public void CleanUp()
+        // Says whether there was a replay to clean up.
+        public bool CleanUp()
         {
+            bool hadReplay = ChannelsGridNode != null || PlaybackVideoManager != null;
+
             if (ChannelsGridNode != null)
             {
                 ChannelsGridNode.Dispose();
@@ -249,6 +252,8 @@ namespace UI.Video
             }
             primary = null;
             race = null;
+
+            return hadReplay;
         }
 
         public bool ReplayRace(Race race, Lap lap = null)

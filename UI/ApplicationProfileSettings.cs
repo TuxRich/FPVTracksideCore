@@ -482,7 +482,7 @@ namespace UI
             ShownDecimalPlaces = 2;
             ExportDecimalPlaces = 3;
             UseDirectX9 = false;
-            TextRenderer = TextRendererBackend.WPF;
+            TextRenderer = TextRendererBackend.Skia;
             ShowPositionDeltaTime = 6;
             Language = "English";
             ShowDownPilotLapTimes = true;
@@ -511,6 +511,11 @@ namespace UI
         protected virtual int ApplyMigrations(int version)
         {
             if (version < 276) { AntiAliasing = false; version = 276; }
+
+            // BIRD build: Skia is the default text renderer, as it draws text 10-20 times faster than WPF. A profile from
+            // before then has WPF saved in it, which was only ever the default, so it's switched over. Once: WPF can
+            // still be chosen afterwards, and stays chosen.
+            if (version < 277) { TextRenderer = TextRendererBackend.Skia; version = 277; }
             return version;
         }
 
@@ -530,10 +535,10 @@ namespace UI
                 {
                     s = new ApplicationProfileSettings();
                 }
-                else
-                {
-                    s.Migrate();
-                }
+
+                // A new profile too, which puts it at the current version. Left at none, the migrations would run on
+                // its second start, over whatever had been chosen in it by then.
+                s.Migrate();
 
                 Write(profile, s);
 

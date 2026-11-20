@@ -29,6 +29,7 @@ This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared w
 - The auto runner shows the time left on its side button.
 - The Photo Booth tab, and *Take photo* in the pilot list's menu, only show when a video source is assigned to the Photo Booth. The *Open Tab* menu lists only the tabs that are showing.
 - Startup is about twice as fast, because only the active theme is loaded.
+- Text is drawn with Skia by default, which is 10-20 times faster than WPF, upstream's default on Windows. A profile from before is switched to Skia once, when it's next loaded. WPF can still be chosen: *Text Renderer* in the profile settings.
 - Changing tab no longer stalls for a forced garbage collection (40-50 ms on every change). That's now done in the background, and only after a replay is closed. The stage label down the side of the Rounds tab is no longer rendered again on every frame.
 - A drawing error no longer freezes the screen for 5 s or leaves images and rounds blank.
 - Loading the video devices can't hang the app when one of them can't be opened, and one failed job on the video worker thread no longer blocks or repeats the others.

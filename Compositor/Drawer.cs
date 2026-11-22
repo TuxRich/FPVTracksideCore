@@ -66,11 +66,15 @@ namespace Composition
             autoresetevent = new AutoResetEvent(true);
         }
 
+        // Once disposed there's no frame to come whose end would do the clean-up.
+        private bool disposed;
+
         public void Dispose()
         {
             IDisposable[] disposables;
             lock (cleanup)
             {
+                disposed = true;
                 disposables = cleanup.ToArray();
                 cleanup.Clear();
             }
@@ -375,8 +379,16 @@ namespace Composition
 
             lock (cleanup)
             {
-                cleanup.Add(toClean);
+                if (!disposed)
+                {
+                    cleanup.Add(toClean);
+                    return;
+                }
             }
+
+            // A layer disposes its drawer and then its nodes. What they hand over then was being left in the list for
+            // good, their textures with them.
+            toClean.Dispose();
         }
 
         public void PreProcess(IPreProcessable toPreProcess, bool forced = false)

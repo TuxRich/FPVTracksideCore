@@ -51,7 +51,7 @@ namespace Composition.Nodes
             base.Dispose();
             if (cursorRenderer != null)
             {
-                cursorRenderer.Dispose();
+                DisposeAfterDraw(cursorRenderer);
                 cursorRenderer = null;
             }
         }

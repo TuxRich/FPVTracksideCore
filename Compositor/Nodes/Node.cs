@@ -232,6 +232,27 @@ namespace Composition.Nodes
 #endif
         }
 
+        // Disposes something this node draws with (a texture, a text renderer) once the frame being drawn is done with it,
+        // and not there and then. Nodes are disposed from the input thread, in a click's or a key's handler, while the
+        // main thread draws. A texture disposed at that moment may be one the sprite batch has queued and is about to
+        // use, which fails the frame or, worse, takes the app down with an access violation in Direct3D.
+        protected void DisposeAfterDraw(IDisposable disposable)
+        {
+            if (disposable == null)
+                return;
+
+            CompositorLayer layer = CompositorLayer;
+            if (layer != null)
+            {
+                layer.CleanUp(disposable);
+            }
+            else
+            {
+                // Never in a layer, so never queued to be drawn.
+                disposable.Dispose();
+            }
+        }
+
         public void ClearDisposeChildren()
         {
             Node[] t = children;

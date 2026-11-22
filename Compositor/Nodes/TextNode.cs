@@ -78,7 +78,7 @@ namespace Composition.Nodes
         {
             if (textRenderer != null)
             {
-                textRenderer.Dispose();
+                DisposeAfterDraw(textRenderer);
                 textRenderer = null;
             }
 

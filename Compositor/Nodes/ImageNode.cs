@@ -94,7 +94,7 @@ namespace Composition.Nodes
         {
             if (!sharedTexture && texture != null)
             {
-                texture.Dispose();
+                DisposeAfterDraw(texture);
                 texture = null;
             }
             base.Dispose();
@@ -221,7 +221,7 @@ namespace Composition.Nodes
         {
             if (!sharedTexture && texture != null)
             {
-                texture.Dispose();
+                DisposeAfterDraw(texture);
             }
 
             texture = null;

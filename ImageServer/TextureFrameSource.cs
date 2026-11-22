@@ -19,6 +19,10 @@ namespace ImageServer
         // Arrays for copying the data.
         protected XBuffer<RawTexture> rawTextures;
         protected Dictionary<GraphicsDevice, FrameTextureSample> textures;
+
+        // Held while a frame is copied into a texture, and while the textures are let go. The first is the drawing
+        // thread's doing and the second the video thread's, e.g. cleaning up a source that dropped out to reconnect it.
+        private readonly object textureLock = new object();
         
         public bool ASync { get; set; }
 
@@ -44,7 +48,11 @@ namespace ImageServer
                 mutex = new AutoResetEvent(false);
             }
 
-            textures = new Dictionary<GraphicsDevice, FrameTextureSample>();
+            lock (textureLock)
+            {
+                ReleaseTextures();
+                textures = new Dictionary<GraphicsDevice, FrameTextureSample>();
+            }
 
             processImages = true;
 
@@ -104,10 +112,15 @@ namespace ImageServer
 
             base.CleanUp();
 
-            if (rawTextures != null)
+            lock (textureLock)
             {
-                rawTextures.Dispose();
-                rawTextures = null;
+                if (rawTextures != null)
+                {
+                    rawTextures.Dispose();
+                    rawTextures = null;
+                }
+
+                ReleaseTextures();
             }
 
             if (mutex != null)
@@ -115,12 +128,17 @@ namespace ImageServer
                 mutex.Dispose();
                 mutex = null;
             }
+        }
 
+        // Lets the textures go. They aren't disposed here: this is the video thread, or whichever thread closed a
+        // replay, and the frame being drawn may have one queued. The drawing thread disposes them between frames.
+        private void ReleaseTextures()
+        {
             if (textures != null && textures.Count > 0)
             {
-                foreach (FrameTextureSample fti in textures.Values)
+                foreach (FrameTextureSample texture in textures.Values)
                 {
-                    fti.Dispose();
+                    DeferredDisposal.Add(texture);
                 }
                 textures.Clear();
             }
@@ -186,6 +204,14 @@ namespace ImageServer
 
         public override bool UpdateTexture(GraphicsDevice graphicsDevice, int drawFrameCount, ref Texture2D texture2D)
         {
+            lock (textureLock)
+            {
+                return UpdateTextureLocked(graphicsDevice, drawFrameCount, ref texture2D);
+            }
+        }
+
+        private bool UpdateTextureLocked(GraphicsDevice graphicsDevice, int drawFrameCount, ref Texture2D texture2D)
+        {
             if (rawTextures == null || textures == null)
             {
                 return false;
@@ -224,12 +250,8 @@ namespace ImageServer
                 }
                 else
                 {
-                    foreach (Texture t in textures.Values)
-                    {
-                        t.Dispose();
-                    }
-                    // Texture is probably corrupt. 
-                    textures.Clear();
+                    // Texture is probably corrupt.
+                    ReleaseTextures();
                 }
                 DebugTimer.DebugEndTime("UpdateTexture");
             }

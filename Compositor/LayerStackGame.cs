@@ -54,6 +54,8 @@ namespace Composition
             LayerStack?.Dispose();
             LayerStack = null;
 
+            DeferredDisposal.DisposeWaiting();
+
             base.Dispose(disposing);
         }
 
@@ -114,6 +116,10 @@ namespace Composition
             {
                 Tools.Logger.UI.LogException(this, e);
             }
+
+            // The sprite batches have all been flushed, and the background thread isn't set going again until this
+            // frame ends, so nothing is part way through using a texture.
+            DeferredDisposal.DisposeWaiting();
         }
 
         protected virtual void DoBackground()

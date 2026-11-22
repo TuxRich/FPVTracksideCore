@@ -42,6 +42,9 @@ namespace Composition
 
         private bool hasBegun;
 
+        // The thread drawing the frame in progress, 0 when there's none.
+        private int frameThread;
+
         public Drawer(GraphicsDevice device)
             :this(device, new TextureCache(device, true))
         {
@@ -89,7 +92,12 @@ namespace Composition
                 TextureCache.Dispose();
             }
 
-            autoresetevent?.WaitOne(5000);
+            // Waits for a frame another thread is drawing to end. Not for this thread's own, which can't end while it's
+            // here: that's a frame that failed, and the wait stopped all drawing for 5 s.
+            if (frameThread != Environment.CurrentManagedThreadId)
+            {
+                autoresetevent?.WaitOne(5000);
+            }
             autoresetevent?.Dispose();
             autoresetevent = null;
 
@@ -306,6 +314,7 @@ namespace Composition
                 return;
 
             autoresetevent.Reset();
+            frameThread = Environment.CurrentManagedThreadId;
 
             FrameCount++;
 
@@ -328,6 +337,7 @@ namespace Composition
             sb?.End();
             hasBegun = false;
 
+            frameThread = 0;
             autoresetevent.Set();
 
             if (cleanup.Any())
@@ -369,6 +379,7 @@ namespace Composition
             Offset = Point.Zero;
 
             // Dispose waits for the end of a frame that started.
+            frameThread = 0;
             autoresetevent?.Set();
         }
 

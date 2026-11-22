@@ -102,10 +102,11 @@ namespace ImageServer
 
             Stop();
 
+            // By the drawing thread, between frames: the one being drawn may have the frame that was showing queued.
             for (int i = 0; i < samples.Count; i++)
             {
                 FrameTextureSample fs = samples[i];
-                fs.Dispose();
+                DeferredDisposal.Add(fs);
             }
             samples.Clear();
         }

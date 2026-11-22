@@ -70,7 +70,7 @@ namespace UI.Video
         public void PreProcess(Drawer id)
         {
             frameNode.Source.UpdateTexture(id.GraphicsDevice, id.FrameCount, ref scanTexture);
-            if (scanTexture == null)
+            if (scanTexture == null || scanTexture.IsDisposed)
                 return;
 
             if (renderTarget == null)

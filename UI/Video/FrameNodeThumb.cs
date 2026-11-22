@@ -135,7 +135,7 @@ namespace UI.Video
         protected void DrawToTexture()
         {
             Texture2D texture2d = Texture;
-            if (texture2d == null || drawer == null || renderTarget == null)
+            if (texture2d == null || texture2d.IsDisposed || drawer == null || renderTarget == null)
                 return;
 
             Rectangle sourceBounds = new Rectangle();

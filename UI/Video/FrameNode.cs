@@ -75,7 +75,10 @@ namespace UI.Video
                 alpha *= Tint.A / 255.0f;
             }
 
-            if (texture == null)
+            // Disposed: the source let it go, when it was cleaned up to reconnect after dropping out. There's no
+            // picture until it's back.
+            Texture2D frame = texture;
+            if (frame == null || frame.IsDisposed)
             {
                 Texture2D tempTexture = id.TextureCache.GetTextureFromColor(Blank);
                 id.Draw(tempTexture, new Rectangle(0, 0, tempTexture.Width, tempTexture.Height), Bounds, Tint, alpha);
@@ -83,7 +86,7 @@ namespace UI.Video
             else
             {
                 Rectangle sourceBounds = Flip(SourceBounds);
-                id.Draw(texture, sourceBounds, Bounds, Tint, alpha);
+                id.Draw(frame, sourceBounds, Bounds, Tint, alpha);
             }
             DebugTimer.DebugEndTime(this);
 
@@ -142,10 +145,20 @@ namespace UI.Video
                 }
             }
             texture = tryTexture;
+
+            // One the source has let go since.
+            if (texture != null && texture.IsDisposed)
+            {
+                texture = null;
+            }
         }
 
         public void SaveImage(string filename)
         {
+            // No picture to save: none has arrived yet, or the source has dropped out and let its texture go.
+            if (texture == null || texture.IsDisposed)
+                return;
+
             bool flipped = Source.Direction == FrameSource.Directions.TopDown;
             bool mirrored = false;
 

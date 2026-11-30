@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.919**, commit `88f4a847`), on 3 November 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `88f4a847` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.954-BIRD**, code as at commit `0f034098`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.928**, commit `742341ef`), on 30 November 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `742341ef` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -56,6 +56,8 @@ This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared w
 - All result types in one Results tab.
 - Upstream's own auto-runner time display (this version has its own).
 - Empty round and stage work.
+- ArUco detection on every captured frame instead of the display's thumbnail (`f3c9654e`), with the restructuring of the ArUco code it builds on and their tests (`Timing.Tests`). Left for later, when ArUco timing is tried again.
+- Separate output folders for the ffmpeg platform's two targets (`6a7c6aa8`), a fix for a solution build error this version doesn't get.
 
 ## Taken from upstream with changes
 

@@ -131,10 +131,35 @@ namespace WindowsMediaPlatform.MediaFoundation
             MFHelper.SafeRelease(encoderOutputType);
             encoderOutputType = null;
 
-            recorder.CleanUp();
+            // Cleaned up to reconnect a device that dropped out, not because the source is finished with: a recording
+            // in progress is kept open for the device to come back to. See MFSinkWriterRecorder.Suspend.
+            if (recorder.Recording && !IsDisposed)
+            {
+                recorder.Suspend();
+            }
+            else
+            {
+                recorder.CleanUp();
+            }
             Recording = recorder.Recording;
 
             base.CleanUp();
+        }
+
+        // The device is set up again. A recording kept open while it was away carries on, if the frames are as they
+        // were. If not it's ended, and VideoManager starts another without losing this one.
+        private void ResumeRecording()
+        {
+            if (!recorder.Suspended)
+                return;
+
+            if (!recorder.Resume(passthroughCompressed ? null : encoderOutputType))
+            {
+                Logger.VideoLog.Log(this, "The recording can't carry on with what the device gives now. Ending it");
+                recorder.CleanUp();
+            }
+
+            Recording = recorder.Recording;
         }
 
         protected override HResult ProcessRaw(IMFSample sample)
@@ -179,12 +204,14 @@ namespace WindowsMediaPlatform.MediaFoundation
                 if (subType == MFMediaType.H264 && frameHeight == height)
                 {
                     passthroughCompressed = true;
+                    ResumeRecording();
                     return HResult.S_OK;
                 }
             }
 
             passthroughCompressed = false;
             encoderOutputType = outputMediaType;
+            ResumeRecording();
 
             return hr;
         }

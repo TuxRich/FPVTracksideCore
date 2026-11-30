@@ -38,7 +38,41 @@ namespace ImageServer
 
             TimeSpan difference = dateTime - closest.Time;
 
-            return TimeSpan.FromSeconds(closest.Seconds) + difference + latency;
+            TimeSpan mediaTime = TimeSpan.FromSeconds(closest.Seconds) + difference;
+
+            // A recording that carried on after its capture device dropped out and came back has two frame times next
+            // to each other in the video and the length of the dropout apart in real time. Nothing was recorded for a
+            // moment between them: it's the last frame before or the first after, whichever is nearer, not as far
+            // into the video that follows as the moment is into the gap.
+            FrameTime before = closest;
+            FrameTime after = closest;
+            bool hasBefore = false;
+            bool hasAfter = false;
+            foreach (FrameTime frameTime in frameTimes)
+            {
+                if (frameTime.Time <= dateTime)
+                {
+                    if (!hasBefore || frameTime.Time > before.Time)
+                    {
+                        before = frameTime;
+                        hasBefore = true;
+                    }
+                }
+                else if (!hasAfter || frameTime.Time < after.Time)
+                {
+                    after = frameTime;
+                    hasAfter = true;
+                }
+            }
+
+            if (hasBefore && hasAfter && before.Seconds <= after.Seconds
+                && (mediaTime.TotalSeconds < before.Seconds || mediaTime.TotalSeconds > after.Seconds))
+            {
+                bool nearerBefore = dateTime - before.Time <= after.Time - dateTime;
+                mediaTime = TimeSpan.FromSeconds(nearerBefore ? before.Seconds : after.Seconds);
+            }
+
+            return mediaTime + latency;
         }
 
         public static DateTime GetRealTime(this IEnumerable<FrameTime> frameTimes, TimeSpan media, TimeSpan latency)

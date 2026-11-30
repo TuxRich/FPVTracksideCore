@@ -53,6 +53,10 @@ namespace UI.Video
         private List<ICaptureFrameSource> recording;
         private Race race;
 
+        // The sources that have begun recording this race. One of them found not recording has stopped part way
+        // through it, and starting it again mustn't delete what it has so far. See KeepRecordedPart.
+        private readonly List<ICaptureFrameSource> hasRecorded = new List<ICaptureFrameSource>();
+
         private List<FrameSource> needsInitialize;
         private List<IDisposable> needsDispose;
 
@@ -490,6 +494,7 @@ namespace UI.Video
             this.race = race;
             lock (recording)
             {
+                hasRecorded.Clear();
                 foreach (ICaptureFrameSource source in frameSources.OfType<ICaptureFrameSource>().Where(r => r.VideoConfig.RecordVideoForReplays))
                 {
                     // if all feeds on this source are FPV, only record if they're visible..
@@ -525,6 +530,7 @@ namespace UI.Video
             lock (recording)
             {
                 recording.Clear();
+                hasRecorded.Clear();
             }
             mutex.Set();
         }
@@ -533,6 +539,48 @@ namespace UI.Video
         {
             int index = frameSources.IndexOf(source);
             return Path.Combine(EventDirectory.FullName, race.ID.ToString(), index.ToString());
+        }
+
+        // A recording that stopped part way through the race is about to be started again, which begins its file
+        // afresh. What's recorded so far is kept alongside under another name, 0.mp4 as 0.part1.mp4, where it used to
+        // be deleted. It isn't shown in the replay. False if it couldn't be moved, when the recording mustn't start.
+        private bool KeepRecordedPart(ICaptureFrameSource source)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(source.Filename))
+                    return true;
+
+                FileInfo video = new FileInfo(IOTools.ResolveFromWorkingDirectory(source.Filename));
+                if (!video.Exists || video.Length == 0)
+                    return true;
+
+                string noExtension = video.NoExtension();
+
+                int part = 1;
+                while (File.Exists(noExtension + ".part" + part + video.Extension))
+                {
+                    part++;
+                }
+
+                FileInfo info = GetRecordingInfoFileName(video);
+
+                string keptAs = noExtension + ".part" + part + video.Extension;
+                File.Move(video.FullName, keptAs);
+                Logger.VideoLog.Log(this, "Recording stopped part way through the race. Kept what there is as", keptAs);
+
+                // Not as .recordinfo.xml, which is what a replay looks for.
+                if (info.Exists)
+                {
+                    File.Move(info.FullName, noExtension + ".part" + part + ".recordinfo.xml.kept", true);
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                Logger.VideoLog.LogException(this, e);
+                return false;
+            }
         }
 
         public void LoadRecordings(Race race, FrameSourcesDelegate frameSourcesDelegate)
@@ -862,9 +910,20 @@ namespace UI.Video
                                         }
                                     }
                                     
+                                    // Not if what's recorded so far can't be put aside. It's tried again next time round.
+                                    if (hasRecorded.Contains(source) && !KeepRecordedPart(source))
+                                    {
+                                        continue;
+                                    }
+
                                     string filename = GetRecordingFilename(race, (FrameSource)source);
                                     source.StartRecording(filename);
                                     doCountClean = true;
+
+                                    if (source.Recording && !hasRecorded.Contains(source))
+                                    {
+                                        hasRecorded.Add(source);
+                                    }
 
                                     needsVideoInfoWrite.Add((FrameSource)source);
                                 }
@@ -985,6 +1044,14 @@ namespace UI.Video
                             if (result)
                             {
                                 OnStart?.Invoke(frameSource);
+
+                                // A recording that carried on across the reconnect has the frame times either side of
+                                // the gap to save.
+                                ICaptureFrameSource captureFrameSource = frameSource as ICaptureFrameSource;
+                                if (captureFrameSource != null && captureFrameSource.Recording && !needsVideoInfoWrite.Contains(frameSource))
+                                {
+                                    needsVideoInfoWrite.Add(frameSource);
+                                }
                             }
                         }
                         catch (Exception e)

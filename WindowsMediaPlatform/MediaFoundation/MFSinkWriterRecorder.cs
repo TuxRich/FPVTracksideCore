@@ -38,11 +38,26 @@ namespace WindowsMediaPlatform.MediaFoundation
         private readonly List<FrameTime> frameTimes = new List<FrameTime>();
         private readonly VideoConfig videoConfig;
 
+        // Set while the capture device is away, e.g. its cable was knocked, and the recording is kept open for it to
+        // come back to. See Suspend.
+        private bool suspended;
+        // The device is back and its next frame is the first after the gap.
+        private bool resumed;
+        private DateTime lastSampleReceived;
+        private readonly object timingLocker = new object();
+
+        // What the writer was set up to be given, to tell whether a device that has come back still fits it.
+        private Guid inputSubType;
+        private int inputWidth;
+        private int inputHeight;
+        private bool passthrough;
+
         // The MP4 only gets the H.264 parameter sets when it's finalised, so they're saved alongside it as soon as the
         // encoder has them, for repairing it if it never is (see Mp4Repair).
         private bool parameterSetsSaved;
 
         public bool Recording { get; private set; }
+        public bool Suspended { get { return suspended && Recording; } }
         public string Filename { get; private set; }
         public bool RecordNextFrameTime { get; set; }
         public bool ManualRecording { get; set; }
@@ -83,6 +98,7 @@ namespace WindowsMediaPlatform.MediaFoundation
             {
                 Logger.VideoLog.LogCall(this);
                 ResetState(filename);
+                RememberInput(inputType);
 
                 lock (writerLocker)
                 {
@@ -209,6 +225,7 @@ namespace WindowsMediaPlatform.MediaFoundation
             {
                 Logger.VideoLog.LogCall(this);
                 ResetState(filename);
+                passthrough = true;
 
                 lock (writerLocker)
                 {
@@ -245,6 +262,7 @@ namespace WindowsMediaPlatform.MediaFoundation
             {
                 Logger.VideoLog.LogCall(this);
                 ResetState(filename);
+                RememberInput(inputType);
 
                 lock (writerLocker)
                 {
@@ -290,13 +308,122 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         public void StopRecording()
         {
-            if (Recording)
+            bool wasSuspended;
+            lock (timingLocker)
             {
-                Recording = false;
-                recordingTargetLength = receivedDuration;
-                Logger.VideoLog.LogCall(this, "Length " + receivedDuration);
-                flushing = true;
+                wasSuspended = EndRecording();
             }
+
+            // The file is finished off on a frame that arrives after this, see CommitSample. None will from a device
+            // that's away, so it's done here.
+            if (wasSuspended)
+            {
+                lock (writerLocker)
+                {
+                    if (finalisingWriter)
+                        return;
+
+                    finalisingWriter = true;
+                    flushing = false;
+                }
+                Task.Run(() => FlushFinalize());
+            }
+        }
+
+        // Call with timingLocker held. True if the recording was waiting for its device to come back.
+        private bool EndRecording()
+        {
+            if (!Recording)
+                return false;
+
+            Recording = false;
+            recordingTargetLength = receivedDuration;
+            Logger.VideoLog.Log(this, "StopRecording", "Length " + receivedDuration);
+            flushing = true;
+
+            bool wasSuspended = suspended;
+            suspended = false;
+            resumed = false;
+            return wasSuspended;
+        }
+
+        // The capture device has gone, e.g. its cable was knocked, and is about to be reconnected. The recording used
+        // to be ended here and a new one begun once the device was back, under the same file name, which deleted
+        // everything recorded up to then. It's kept open, and the frames carry on into the same file when the device
+        // returns. See Resume.
+        public void Suspend()
+        {
+            lock (timingLocker)
+            {
+                if (!Recording || suspended)
+                    return;
+
+                suspended = true;
+                resumed = false;
+
+                // The time of the last frame before the gap. With that of the first after it, see CalculateSampleTime,
+                // it's what lets a replay find the right place in the video either side.
+                if (receivedFrameCount > 0)
+                {
+                    lock (frameTimes)
+                    {
+                        if (frameTimes.Count == 0 || frameTimes[frameTimes.Count - 1].Frame != receivedFrameCount)
+                        {
+                            frameTimes.Add(new FrameTime() { Frame = receivedFrameCount, Time = lastSampleReceived, Seconds = receivedDuration.TotalSeconds });
+                        }
+                    }
+                }
+            }
+
+            Logger.VideoLog.Log(this, "Suspend", "The device has gone. Recording kept open at " + receivedDuration);
+        }
+
+        // The device is back. False if the recording can't carry on with the frames it now gives, when it's for the
+        // caller to end it.
+        public bool Resume(IMFMediaType inputType)
+        {
+            lock (timingLocker)
+            {
+                if (!suspended || !Recording)
+                    return Recording;
+
+                if (!SameInput(inputType))
+                    return false;
+
+                suspended = false;
+                resumed = true;
+            }
+
+            Logger.VideoLog.Log(this, "Resume", "The device is back. Recording carries on from " + receivedDuration);
+            return true;
+        }
+
+        private void RememberInput(IMFMediaType inputType)
+        {
+            if (inputType == null)
+                return;
+
+            inputType.GetGUID(MFAttributesClsid.MF_MT_SUBTYPE, out inputSubType);
+            MFExtern.MFGetAttributeSize(inputType, MFAttributesClsid.MF_MT_FRAME_SIZE, out inputWidth, out inputHeight);
+        }
+
+        private bool SameInput(IMFMediaType inputType)
+        {
+            // H.264 passed straight through from the device begins again with parameter sets of its own, and the file
+            // only holds the first.
+            if (passthrough || inputType == null || inputSubType == Guid.Empty)
+                return false;
+
+            Guid subType;
+            if (MFHelper.Failed(inputType.GetGUID(MFAttributesClsid.MF_MT_SUBTYPE, out subType)))
+                return false;
+
+            int width;
+            int height;
+            if (MFHelper.Failed(MFExtern.MFGetAttributeSize(inputType, MFAttributesClsid.MF_MT_FRAME_SIZE, out width, out height)))
+                return false;
+
+            return subType == inputSubType && width == inputWidth && height == inputHeight;
         }
 
         // --- Frame delivery: MF path ---
@@ -305,7 +432,7 @@ namespace WindowsMediaPlatform.MediaFoundation
         // must go to the encoder rather than directly to the writer which expects compressed output.
         public void WriteSample(IMFSample sample)
         {
-            if (!Recording && !flushing)
+            if ((!Recording && !flushing) || suspended)
                 return;
 
             TimeSpan normalizedTime = CalculateSampleTime(sample);
@@ -417,7 +544,11 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         public void CleanUp()
         {
-            StopRecording();
+            // Not StopRecording: the file is finished below, before this returns, not on a task.
+            lock (timingLocker)
+            {
+                EndRecording();
+            }
 
             lock (writerLocker)
             {
@@ -447,27 +578,52 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         private TimeSpan CalculateSampleTime(IMFSample sample)
         {
-            receivedFrameCount++;
-
-            TimeSpan sampleTime = sample.GetSampleTime();
-
-            if (receivedFrameCount == 1)
-                firstSampleTime = sampleTime;
-
-            receivedDuration = sampleTime - firstSampleTime;
-            TimeSpan normalizedTime = sampleTime - firstSampleTime;
-
-            if (RecordNextFrameTime)
+            lock (timingLocker)
             {
-                lock (frameTimes)
+                receivedFrameCount++;
+
+                TimeSpan sampleTime = sample.GetSampleTime();
+
+                if (receivedFrameCount == 1)
                 {
-                    frameTimes.Add(new FrameTime() { Frame = receivedFrameCount, Time = DateTime.Now, Seconds = normalizedTime.TotalSeconds });
+                    firstSampleTime = sampleTime;
+                }
+                else if (resumed)
+                {
+                    // The first frame from a device that went away and came back, see Suspend. Its clock began again,
+                    // so the frame is put straight after the last one: the video has a cut in it, not a gap, and plays
+                    // and steps through as any other. Where it is in real time is in the frame times.
+                    firstSampleTime = sampleTime - (receivedDuration + FrameInterval());
                 }
 
-                RecordNextFrameTime = false;
+                TimeSpan normalizedTime = sampleTime - firstSampleTime;
+                receivedDuration = normalizedTime;
+                lastSampleReceived = DateTime.Now;
+
+                if (RecordNextFrameTime || resumed)
+                {
+                    lock (frameTimes)
+                    {
+                        frameTimes.Add(new FrameTime() { Frame = receivedFrameCount, Time = lastSampleReceived, Seconds = normalizedTime.TotalSeconds });
+                    }
+
+                    RecordNextFrameTime = false;
+                }
+
+                resumed = false;
+                return normalizedTime;
+            }
+        }
+
+        private TimeSpan FrameInterval()
+        {
+            float frameRate = videoConfig.VideoMode != null ? videoConfig.VideoMode.FrameRate : 0;
+            if (frameRate < 1 || frameRate > 1000)
+            {
+                frameRate = 30;
             }
 
-            return normalizedTime;
+            return TimeSpan.FromSeconds(1.0 / frameRate);
         }
 
         private void CommitSample(IMFSample sample, TimeSpan sampleTime)
@@ -583,6 +739,10 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         private void ResetState(string filename)
         {
+            // One kept open for a device that never came back is finished first, so the file isn't left without its index.
+            if (Suspended)
+                CleanUp();
+
             Filename = filename + "." + FileFormat.ToString().ToLower();
             hasBegun = false;
 
@@ -590,6 +750,10 @@ namespace WindowsMediaPlatform.MediaFoundation
                 StopRecording();
 
             flushing = false;
+            suspended = false;
+            resumed = false;
+            passthrough = false;
+            inputSubType = Guid.Empty;
             receivedDuration = TimeSpan.Zero;
             recordingTargetLength = TimeSpan.Zero;
             firstSampleTime = TimeSpan.Zero;

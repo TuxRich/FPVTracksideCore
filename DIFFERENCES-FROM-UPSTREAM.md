@@ -22,6 +22,7 @@ This branch (`server-client`, **2.79.1.938-BIRD**, commit `a1765987`) compared w
 
 **Video and replay**
 - Recordings cut short by a crash are repaired when their replay is opened.
+- A capture device that drops out during a race and comes back, e.g. a knocked cable, no longer loses the recording so far. Once the device was back the recording was started again under the same file name, which deleted everything recorded before the dropout. It's now kept open and carries on in the same file, with a cut where the device was away. Laps either side of the cut still line up in the replay, and a lap from while the device was away goes to the cut. Where a recording can't carry on (the device comes back in another mode, or its own H.264 is being passed straight through), what there is so far is kept beside the new recording as `0.part1.mp4`, not deleted. It isn't shown in the replay.
 - Faster frame-by-frame stepping in replays.
 - Shortcuts to toggle fullscreen for a channel group's pilot, live or in replay. The hide-channel shortcuts work again.
 

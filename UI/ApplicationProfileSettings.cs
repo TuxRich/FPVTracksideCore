@@ -85,7 +85,8 @@ namespace UI
         [NeedsRestart]
         public TextRendererBackend TextRenderer { get; set; }
 
-        [DisplayName("Video recordings to keep")]
+        // 0 keeps them all. Above that, the oldest recordings of any event are deleted once there are more than this.
+        [DisplayName("Video recordings to keep (0 = keep all)")]
         [Category("Video")]
         public int VideosToKeep { get; set; }
 [Category("Data")]
@@ -497,7 +498,7 @@ namespace UI
             VSync = true;
             AntiAliasing = false;
 
-            VideosToKeep = 50;
+            VideosToKeep = 0;
             HTTPServer = false;
 
             EventStorageLocationRelative = @"events";
@@ -543,6 +544,11 @@ namespace UI
             // before then has WPF saved in it, which was only ever the default, so it's switched over. Once: WPF can
             // still be chosen afterwards, and stays chosen.
             if (version < 277) { TextRenderer = TextRendererBackend.Skia; version = 277; }
+
+            // BIRD build: recordings are kept unless a number to keep is set. 50 was the default, and once there were
+            // more than that the oldest were deleted, earlier events' included. A profile still on 50 is switched to
+            // keeping them all. Once: a number set afterwards stays, 50 too.
+            if (version < 278) { if (VideosToKeep == 50) VideosToKeep = 0; version = 278; }
             return version;
         }
 

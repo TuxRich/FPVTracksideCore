@@ -87,6 +87,10 @@ namespace UI.Video
 
         public Profile Profile { get; private set; }
 
+        // A PC that opened the event to review it shares the events folder of the PC running the event. It never
+        // clears out old recordings: they aren't its own.
+        public bool IsReviewPC { get; set; }
+
         public bool Finalising
         {
             get
@@ -782,11 +786,19 @@ namespace UI.Video
             mutex.Set();
         }
 
+        // Deletes the oldest recordings, of any event, beyond the number set to keep.
         public void CheckFileCount()
         {
             try
             {
+                if (IsReviewPC)
+                    return;
+
+                // 0 keeps every recording. It used to keep none: all of them were deleted, in every event.
                 int maxCount = ApplicationProfileSettings.Instance.VideosToKeep;
+                if (maxCount <= 0)
+                    return;
+
                 EventDirectory.Refresh();
 
                 FileInfo[] files = AllEventAllVideoFiles().ToArray();
@@ -799,6 +811,7 @@ namespace UI.Video
                     foreach (FileInfo file in delete)
                     {
                         file.Delete();
+                        Logger.VideoLog.Log(this, "Deleted an old recording, to keep " + maxCount, file.FullName);
 
                         FileInfo xmlconfig = GetRecordingInfoFileName(file);
                         if (xmlconfig.Exists)
@@ -814,8 +827,9 @@ namespace UI.Video
                     }
                 }
             }
-            catch
+            catch (Exception e)
             {
+                Logger.VideoLog.LogException(this, e);
             }
         }
 

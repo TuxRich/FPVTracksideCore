@@ -128,6 +128,7 @@ namespace UI
 
             videoManager = VideoManagerFactory.CreateVideoManager();
             videoManager.AutoPause = true;
+            videoManager.IsReviewPC = eventManager.MultiPC.IsReviewPC;
 
             VideoEventManager videoEventManager = EventManager as VideoEventManager;
             if (videoEventManager != null)

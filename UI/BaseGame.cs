@@ -495,6 +495,11 @@ namespace UI
                 CreateEventLayer(eventManager);
             });
 
+            loadingLayer.WorkQueue.Enqueue(startEventWorkSet, "Initializing Speech", () =>
+            {
+                eventLayer?.SetupSpeaker();
+            });
+
             loadingLayer.WorkQueue.Enqueue(startEventWorkSet, "Initializing Video Inputs", () =>
             {
                 try
@@ -531,12 +536,8 @@ namespace UI
                 {
                     eventLayer.FinalSetup();
 
-                    while (eventLayer.Root.Alpha < 1)
-                    {
-                        Thread.Sleep(10);
-                        eventLayer.Root.Alpha += 0.05f;
-                    }
-
+                    // Shown at once. It faded in over a third of a second, which was that much longer to wait each
+                    // time an event was opened.
                     eventLayer.Root.Alpha = 1;
                 }
             });

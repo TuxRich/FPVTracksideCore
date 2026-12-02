@@ -18,13 +18,16 @@ namespace RaceLib.Format
 
         private List<RoundSheetFormat> roundSheetFormats;
 
-        private List<SheetFile> sheets;
+        // Every spreadsheet in the formats folder is opened, to read its name and how many pilots it's for. That took a
+        // quarter of a second on the window's thread when an event was opened, before any of it began to load. They're
+        // read on another thread while the event loads, and whatever asks for them first waits for that to finish.
+        private Task<List<SheetFile>> sheetsTask;
 
         public IEnumerable<SheetFile> Sheets
         {
             get
             {
-                return sheets;
+                return sheetsTask.Result;
             }
         }
 
@@ -54,12 +57,23 @@ namespace RaceLib.Format
 
             roundSheetFormats = new List<RoundSheetFormat>();
 
-            sheets = GetSheetFiles(directory).ToList();
+            sheetsTask = Task.Run(() =>
+            {
+                try
+                {
+                    return GetSheetFiles(directory).ToList();
+                }
+                catch (Exception e)
+                {
+                    Logger.AllLog.LogException(this, e);
+                    return new List<SheetFile>();
+                }
+            });
         }
 
         public bool CanAddFormat(Round round)
         {
-            if (!sheets.Any())
+            if (!Sheets.Any())
                 return false;
 
             Round next = RoundManager.NextRound(round);
@@ -150,7 +164,7 @@ namespace RaceLib.Format
 
         public SheetFile GetSheetFile(string filename)
         {
-            SheetFile sheetFile = sheets.FirstOrDefault(r => r.FileInfo.Name == filename);
+            SheetFile sheetFile = Sheets.FirstOrDefault(r => r.FileInfo.Name == filename);
             if (sheetFile != null)
             {
                 if (sheetFile.FileInfo.Exists)

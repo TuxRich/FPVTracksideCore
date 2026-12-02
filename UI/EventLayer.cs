@@ -769,15 +769,21 @@ namespace UI
             videoManager?.CheckFileCount();
         }
 
-        public override void SetLayerStack(LayerStack layerStack)
+        // The voice takes a sixth of a second to set up. That's done once this layer is in the layer stack, as a loading
+        // step of its own, where it was done as the layer was added and held that up. The event's first frame is its
+        // slowest to draw, and the window's thread gets on with that in the meantime.
+        public void SetupSpeaker()
         {
-            base.SetLayerStack(layerStack);
-            UpdateCrop(ApplicationProfileSettings.Instance.CropContent16by9);
-
             if (SoundManager != null)
             {
                 SoundManager.SetupSpeaker(PlatformTools, ApplicationProfileSettings.Instance.Voice, ApplicationProfileSettings.Instance.TextToSpeechVolume);
             }
+        }
+
+        public override void SetLayerStack(LayerStack layerStack)
+        {
+            base.SetLayerStack(layerStack);
+            UpdateCrop(ApplicationProfileSettings.Instance.CropContent16by9);
 
             EventSelectorLayer eventSelectorLayer = LayerStack.GetLayer<EventSelectorLayer>();
             if (eventSelectorLayer != null)

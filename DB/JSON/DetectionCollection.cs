@@ -10,9 +10,16 @@ namespace DB.JSON
     {
         private IDatabaseCollection<Race> raceCollection;
 
-        public DetectionCollection(IDatabaseCollection<Race> raceCollection) 
+        // Every lap looks its detection up by ID, among the detections of every race in the event. With an index
+        // that's one look-up each. Without, loading went through the event's detections again for every lap.
+        // Only where this collection is kept for many look-ups: making the index for one would cost more than it saves.
+        private bool indexed;
+        private Dictionary<Guid, Detection> index;
+
+        public DetectionCollection(IDatabaseCollection<Race> raceCollection, bool indexed = false) 
         { 
             this.raceCollection = raceCollection;
+            this.indexed = indexed;
         }
 
         public IEnumerable<Detection> All()
@@ -47,6 +54,26 @@ namespace DB.JSON
 
         public Detection GetObject(Guid id)
         {
+            if (indexed)
+            {
+                if (index == null)
+                {
+                    index = new Dictionary<Guid, Detection>();
+                    foreach (Detection detection in All())
+                    {
+                        // The first with an ID is the one found without the index.
+                        if (detection != null && !index.ContainsKey(detection.ID))
+                        {
+                            index.Add(detection.ID, detection);
+                        }
+                    }
+                }
+
+                Detection found;
+                index.TryGetValue(id, out found);
+                return found;
+            }
+
             return All().FirstOrDefault(d => d.ID == id);
         }
 

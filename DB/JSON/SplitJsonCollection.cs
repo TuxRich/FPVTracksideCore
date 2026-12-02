@@ -166,17 +166,29 @@ namespace DB.JSON
 
         protected virtual IEnumerable<T> DiskAll()
         {
+            List<string> filenames = new List<string>();
             foreach (DirectoryInfo di in Directory.EnumerateDirectories())
             {
                 if (Guid.TryParse(di.Name, out Guid id) && id != Guid.Empty)
                 {
-                    string filename = GetFilename(id);
-                    T[] ts = jsonIO.Read(filename);
-                    foreach (T t in ts)
-                    {
-                        if (t != null)
-                            yield return t;
-                    }
+                    filenames.Add(GetFilename(id));
+                }
+            }
+
+            // There's a file for each race, or each event. They're read and parsed several at a time, which is most
+            // of what it takes to load them, and handed on in the order of their directories as before.
+            T[][] read = new T[filenames.Count][];
+            Parallel.For(0, filenames.Count, i =>
+            {
+                read[i] = jsonIO.Read(filenames[i]);
+            });
+
+            foreach (T[] ts in read)
+            {
+                foreach (T t in ts)
+                {
+                    if (t != null)
+                        yield return t;
                 }
             }
         }

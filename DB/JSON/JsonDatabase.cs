@@ -90,7 +90,42 @@ namespace DB.JSON
         {
         }
 
+        // The collections in use while an event's races or results are being loaded, one for each type. Null otherwise.
+        private Dictionary<Type, object> loading;
+
         public virtual IDatabaseCollection<T> GetCollection<T>() where T : RaceLib.BaseObject, new()
+        {
+            if (loading == null)
+                return CreateCollection<T>();
+
+            object collection;
+            if (!loading.TryGetValue(typeof(T), out collection))
+            {
+                collection = new LoadingCollection<T>(CreateCollection<T>());
+                loading.Add(typeof(T), collection);
+            }
+            return (IDatabaseCollection<T>)collection;
+        }
+
+        // Races and results refer to their event, round, pilots, channels and each other by ID, and every reference
+        // is looked up and converted as it's met. Left at that, loading an event converts the whole event again for
+        // every race and every result, a whole race again for each of its results, and every pilot again for every
+        // detection: most of the time it took to open an event with a lot of races. While one of these loads runs,
+        // an object is converted the first time it's referred to and that one is used for every later reference.
+        private T[] Load<T>(Func<T[]> load)
+        {
+            loading = new Dictionary<Type, object>();
+            try
+            {
+                return load();
+            }
+            finally
+            {
+                loading = null;
+            }
+        }
+
+        private IDatabaseCollection<T> CreateCollection<T>() where T : RaceLib.BaseObject, new()
         {
             if (typeof(T) == typeof(RaceLib.Patreon))
                 return new ConvertedCollection<RaceLib.Patreon, Patreon>(Patreons, null) as IDatabaseCollection<T>;
@@ -126,7 +161,7 @@ namespace DB.JSON
                 return new ConvertedCollection<RaceLib.FinalResult, FinalResult>(FinalResults, this) as IDatabaseCollection<T>;
 
             if (typeof(T) == typeof(RaceLib.Detection))
-                return new ConvertedCollection<RaceLib.Detection, Detection>(new DetectionCollection(Races), this) as IDatabaseCollection<T>;
+                return new ConvertedCollection<RaceLib.Detection, Detection>(new DetectionCollection(Races, loading != null), this) as IDatabaseCollection<T>;
 
             if (typeof(T) == typeof(RaceLib.Track))
                 return new ConvertedCollection<RaceLib.Track, Track>(Tracks, this) as IDatabaseCollection<T>;
@@ -160,12 +195,24 @@ namespace DB.JSON
 
         IEnumerable<RaceLib.Race> ICollectionDatabase.LoadRaces()
         {
-            return Races.All().Convert(this);
+            return Load(() => Races.All().Convert(this).ToArray());
         }
 
         IEnumerable<RaceLib.Result> ICollectionDatabase.LoadResults()
         {
-            return Results.All().Convert(this);
+            return Load(() =>
+            {
+                Result[] results = Results.All().ToArray();
+
+                // Every result refers to its race, and the races' files would be read one at a time as they're met.
+                // Asking for them all first reads them several at a time.
+                if (results.Length > 0)
+                {
+                    Races.All();
+                }
+
+                return results.Convert(this).ToArray();
+            });
         }
 
         bool ICollectionDatabase.GetSavedRaceRevision(Guid raceId, out int revision, out string savedBy)

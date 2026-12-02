@@ -393,11 +393,6 @@ namespace UI.Nodes
 
         public void ShowRounds(MouseInputEvent mie)
         {
-            // A review PC doesn't add rounds.
-            if (!IsReviewPC)
-            {
-                eventManager.RoundManager.CheckThereIsOneRound();
-            }
             //if (mie != null && mie.Button == MouseButtons.Middle)
             //{
             //    BaseGame baseGame = CompositorLayer.Game as BaseGame;
@@ -410,6 +405,15 @@ namespace UI.Nodes
 
         public void ShowRounds()
         {
+            // A new event gets its first round when the Rounds tab is shown. However it's shown, not just by a click
+            // on its button: an event opens straight on Rounds when the Patreons tab is switched off, and the tab's
+            // keyboard shortcut comes this way too. Both showed a new event with no round at all until the button was
+            // clicked. A review PC doesn't add rounds.
+            if (!IsReviewPC)
+            {
+                eventManager.RoundManager.CheckThereIsOneRound();
+            }
+
             Race race = eventManager.RaceManager.CurrentRace;
             if (race != null)
             {

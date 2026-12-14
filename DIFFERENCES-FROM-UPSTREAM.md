@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.954-BIRD**, code as at commit `0f034098`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.928**, commit `742341ef`), on 30 November 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `742341ef` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.967-BIRD**, code as at commit `97d3247c`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.942**, commit `e805d1a4`), on 14 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `e805d1a4` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -62,6 +62,8 @@ This branch (`server-client`, **2.79.1.954-BIRD**, code as at commit `0f034098`)
 - Empty round and stage work.
 - ArUco detection on every captured frame instead of the display's thumbnail (`f3c9654e`), with the restructuring of the ArUco code it builds on and their tests (`Timing.Tests`). Left for later, when ArUco timing is tried again.
 - Separate output folders for the ffmpeg platform's two targets (`6a7c6aa8`), a fix for a solution build error this version doesn't get.
+- Track data for the website's track editor (`9a907991`, `01051cc9`, `a29273dd`): walls, a scale for each axis, roll, legs and a launch run on a track's elements, with the description and other fields the website keeps. It also takes track upload out of the app and changes how folders are opened on Windows. A track from the website with a wall in it won't load in this version.
+- Provisional laps (`5298c24b`): a lap added by hand while a race runs is offered to the primary timing system first, which can drop it as one of its own. No timing system in the app takes them yet.
 
 ## Taken from upstream with changes
 

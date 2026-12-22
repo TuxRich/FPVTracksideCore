@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.967-BIRD**, code as at commit `97d3247c`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.942**, commit `e805d1a4`), on 14 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `e805d1a4` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.974-BIRD**, code as at commit `9dd8a162`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 22 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -32,7 +32,7 @@ This branch (`server-client`, **2.79.1.967-BIRD**, code as at commit `97d3247c`)
 - The Photo Booth tab, and *Take photo* in the pilot list's menu, only show when a video source is assigned to the Photo Booth. The *Open Tab* menu lists only the tabs that are showing.
 - The Lap Records, Lap Count, Points, Final Results, Channel List and Patreons tabs can each be switched off under *Tabs* in the application settings. It takes effect when the settings are saved, with no restart.
 - A new event has its first round as soon as the Rounds tab is shown, however it's shown. It was only made by a click on the tab's button, so an event that opens straight on Rounds (the Patreons tab switched off) showed no round until another tab had been visited. The tab's keyboard shortcut left it empty the same way, as it does upstream.
-- Startup is about twice as fast, because only the active theme is loaded.
+- Opening an event doesn't load the theme again when nothing has changed. Upstream loads the theme in use from disk each time it's asked for, which is twice for every event opened (a third of a second here), so that a hand edit to a theme file shows after an in-app restart. Here it's loaded again only when a file in the theme's folder has changed, the profile asks for another theme, or the theme editor has been opened.
 - An event with a lot of races opens several times faster. Races and results refer to their event, round, pilots and each other by ID, and loading converted each of those again for every reference: the whole event for every race and every result, a whole race for each of its results, and a search through every detection in the event for every lap. Each is now converted once in a load, detections are found through an index, and the race files are read several at a time. An event of 108 races and 3,600 laps that took 6.0 s to open takes 1.8 s, about what a small event takes. What's loaded is the same.
 - Any event is on screen about half a second sooner after *Open* is clicked. It's shown at once, where it faded in over a third of a second. The round format spreadsheets are read in the background while the event loads: they were read on the window's thread before loading began, a quarter of a second in which the window didn't respond. The speech voice is set up as a loading step of its own once the event's layer has been added, so the window draws the event's first frame, its slowest, in the meantime.
 - Text is drawn with Skia by default, which is 10-20 times faster than WPF, upstream's default on Windows. A profile from before is switched to Skia once, when it's next loaded. WPF can still be chosen: *Text Renderer* in the profile settings.
@@ -60,10 +60,13 @@ This branch (`server-client`, **2.79.1.967-BIRD**, code as at commit `97d3247c`)
 - All result types in one Results tab.
 - Upstream's own auto-runner time display (this version has its own).
 - Empty round and stage work.
-- ArUco detection on every captured frame instead of the display's thumbnail (`f3c9654e`), with the restructuring of the ArUco code it builds on and their tests (`Timing.Tests`). Left for later, when ArUco timing is tried again.
+- ArUco detection on every captured frame instead of the display's thumbnail (`f3c9654e`), with the restructuring of the ArUco code it builds on and their tests (`Timing.Tests`), and what's been built on it since: crossings checked before they reach the race (`8da745eb`), laps added by hand giving way to ArUco's during an ArUco race (`8e4c24c1`, which needs provisional laps), the event's minimum lap time applied to ArUco laps (`5b85fc05`) and the manual's ArUco section (`69199148`). Left for later, when ArUco timing is tried again.
 - Separate output folders for the ffmpeg platform's two targets (`6a7c6aa8`), a fix for a solution build error this version doesn't get.
 - Track data for the website's track editor (`9a907991`, `01051cc9`, `a29273dd`): walls, a scale for each axis, roll, legs and a launch run on a track's elements, with the description and other fields the website keeps. It also takes track upload out of the app and changes how folders are opened on Windows. A track from the website with a wall in it won't load in this version.
-- Provisional laps (`5298c24b`): a lap added by hand while a race runs is offered to the primary timing system first, which can drop it as one of its own. No timing system in the app takes them yet.
+- Provisional laps (`5298c24b`): a lap added by hand while a race runs is offered to the primary timing system first, which can drop it as one of its own. No timing system in this version would take them: upstream's ArUco timing does, since `8e4c24c1`.
+- Mac fixes: video file filtering (`91562a2d`), fractional capture rates (`d439c990`), and which ffmpeg libraries go into each platform's release (`3f7ca2a8`, `5a4f10e8`).
+- ffmpeg frame rates read and written the same way whatever the PC's regional settings (`85a3a0a8`). It's for capture and recording through ffmpeg on Windows and Linux; this version is used with Media Foundation.
+- A comment on a track's time of day (`0fc2927c`).
 
 ## Taken from upstream with changes
 

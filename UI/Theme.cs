@@ -236,8 +236,35 @@ namespace UI
             return LoadFromDirectory(directory, graphicsDevice);
         }
 
+        // The files of the theme in use, as they were when it was loaded.
+        private static string loadedFiles;
+
+        // Every file in a theme's folder with its size and when it was last written.
+        private static string ListFiles(DirectoryInfo directory)
+        {
+            try
+            {
+                return string.Join("|", directory.GetFiles("*", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).Select(f => f.FullName + ":" + f.Length + ":" + f.LastWriteTimeUtc.Ticks));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static void Initialise(GraphicsDevice gd, DirectoryInfo workingDirectory, string name)
         {
+            // Opening an event comes through here twice, and loading a theme takes a noticeable part of a second. So the
+            // one in use is kept if it's still the one asked for, nothing in its folder has changed since it was loaded
+            // and the theme editor (which lists and can change every theme) hasn't been opened since.
+            if (Current != null && themes == null && gd == graphicsDeviceRef
+                && Current.Name == ApplicationProfileSettings.Instance?.Theme
+                && themesDir != null && themesDir.FullName == Path.Combine(workingDirectory.FullName, "themes")
+                && loadedFiles != null && loadedFiles == ListFiles(Current.Directory))
+            {
+                return;
+            }
+
             themesDir = new DirectoryInfo(Path.Combine(workingDirectory.FullName, "themes"));
             graphicsDeviceRef = gd;
             themes = null;
@@ -273,6 +300,7 @@ namespace UI
             }
 
             Current = loaded;
+            loadedFiles = Current?.Directory == null ? null : ListFiles(Current.Directory);
 
             Logger.UI.LogCall(Current, "Theme.Init");
 

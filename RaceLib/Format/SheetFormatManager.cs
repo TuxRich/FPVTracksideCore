@@ -54,6 +54,8 @@ namespace RaceLib.Format
             RaceManager = EventManager.RaceManager;
 
             EventManager.OnPilotRefresh += EventManager_OnPilot;
+            RaceManager.OnPilotAdded += OnCurrentRacePilotChange;
+            RaceManager.OnPilotRemoved += OnCurrentRacePilotChange;
 
             roundSheetFormats = new List<RoundSheetFormat>();
 
@@ -122,6 +124,8 @@ namespace RaceLib.Format
         public void Dispose()
         {
             EventManager.OnPilotRefresh -= EventManager_OnPilot;
+            RaceManager.OnPilotAdded -= OnCurrentRacePilotChange;
+            RaceManager.OnPilotRemoved -= OnCurrentRacePilotChange;
             Clear();
         }
 
@@ -157,10 +161,20 @@ namespace RaceLib.Format
             var formats = roundSheetFormatsSafe;
             foreach (var format in formats)
             {
-                format.CreatePilotMap(null);
+                format.RefreshPilots();
             }
         }
 
+        // A pilot put into or taken out of the open race, e.g. from the pilot list. Without the sheet knowing, the change
+        // is undone when the next result comes in.
+        private void OnCurrentRacePilotChange(PilotChannel pilotChannel)
+        {
+            Race race = RaceManager.CurrentRace;
+            if (race == null || race.Round == null || race.Ended)
+                return;
+
+            GetRoundSheetFormat(race.Round)?.SyncRace(race);
+        }
 
         public SheetFile GetSheetFile(string filename)
         {
@@ -315,7 +329,19 @@ namespace RaceLib.Format
 
     public class RoundSheetFormat : IDisposable
     {
+        // Which pilot each name in the sheet stands for. The results in the sheet, and so who goes through, are by name:
+        // once races have been flown a name has to carry on standing for the same pilot.
         private Dictionary<string, Pilot> pilotMap;
+
+        // The names taken out of a race by hand, by race. Whoever is put in the race instead takes one over.
+        private Dictionary<Guid, List<string>> takenOut;
+
+        // The name each pilot flew a race under, by race and pilot. Someone replaced later on has given their name up, but
+        // the results of the races they flew are still under it.
+        private Dictionary<(Guid, Guid), string> flownAs;
+
+        // The event's pilots when the names were given out. See PlaceLatePilots.
+        private HashSet<Guid> knownPilots;
         
         public SheetFormatManager SheetFormatManager { get; private set; }
 
@@ -355,6 +381,9 @@ namespace RaceLib.Format
             Rounds = new List<Round>();
             SheetFormat = new SheetFormat(file);
             pilotMap = new Dictionary<string, Pilot>(SheetNameComparer.Instance);
+            takenOut = new Dictionary<Guid, List<string>>();
+            flownAs = new Dictionary<(Guid, Guid), string>();
+            knownPilots = new HashSet<Guid>();
         }
 
         public void Dispose()
@@ -375,9 +404,110 @@ namespace RaceLib.Format
             }
         }
 
+        // The event's pilots have changed, e.g. one was edited or added. This used to make the whole map again from the
+        // order of the pilots in the first round's races, which isn't the order the bracket was made in, so names already
+        // given results came to stand for someone else and the wrong pilots went through.
+        public void RefreshPilots()
+        {
+            Round first;
+            lock (Rounds)
+            {
+                first = Rounds.FirstOrDefault();
+            }
+
+            // No races made from the sheet yet, so no names in use.
+            if (first == null || !SheetFormatManager.RaceManager.GetRaces(first).Any(r => r.Pilots.Any()))
+            {
+                CreatePilotMap(null);
+                return;
+            }
+
+            // An edited pilot is a new object with the same ID.
+            foreach (Pilot pilot in SheetFormatManager.EventManager.Event.Pilots)
+            {
+                string name = GetPilotSheetName(pilot);
+                if (!string.IsNullOrEmpty(name))
+                {
+                    pilotMap[name] = pilot;
+                }
+            }
+        }
+
+        // Pilots added to the event since the bracket was made are given the places left empty in the first round, in races
+        // that haven't been flown. Only once the bracket is next made from the sheet, so that a pilot added to stand in for
+        // another has been put in their race by then.
+        private void PlaceLatePilots()
+        {
+            Pilot[] eventPilots = SheetFormatManager.EventManager.Event.Pilots.ToArray();
+
+            Pilot[] late = eventPilots.Where(p => !knownPilots.Contains(p.ID) && string.IsNullOrEmpty(GetPilotSheetName(p))).ToArray();
+            knownPilots.UnionWith(eventPilots.Select(p => p.ID));
+            if (!late.Any())
+                return;
+
+            Round first;
+            lock (Rounds)
+            {
+                first = Rounds.FirstOrDefault();
+            }
+            if (first == null)
+                return;
+
+            string eventType = first.EventType.ToString();
+            string[] free = SheetFormatManager.RaceManager.GetRaces(first)
+                .Where(r => !r.Started)
+                .OrderBy(r => r.RaceNumber)
+                .SelectMany(r => SheetFormat.GetRaceNames(eventType, first.RoundNumber - Offset, r.RaceNumber) ?? new string[0])
+                .Where(n => SheetFormat.IsPilot(n) && (!pilotMap.TryGetValue(n, out Pilot holder) || !eventPilots.Contains(holder)))
+                .ToArray();
+
+            for (int i = 0; i < late.Length && i < free.Length; i++)
+            {
+                pilotMap[free[i]] = late[i];
+            }
+        }
+
+        // Matches the names in the first round of the sheet to the pilots in its races, race by race. Going through them
+        // all in one line instead put every pilot after a race with an empty place under the wrong name.
+        private void MatchFirstRound(Round round, List<string> names, List<Pilot> pilots)
+        {
+            string eventType = round.EventType.ToString();
+            foreach (Race race in SheetFormatManager.RaceManager.GetRaces(round).OrderBy(r => r.RaceNumber))
+            {
+                string[] rows = SheetFormat.GetRaceNames(eventType, round.RoundNumber - Offset, race.RaceNumber);
+                if (rows == null)
+                    continue;
+
+                List<Pilot> unmatched = race.Pilots.Where(p => p != null).ToList();
+
+                // Each row is a channel in a sheet that sets them, so a pilot is matched to the one they're on.
+                if (SheetFormat.LockChannels)
+                {
+                    foreach (Pilot pilot in unmatched.ToArray())
+                    {
+                        int row = SheetFormatManager.EventManager.GetChannelGroupIndex(race.GetChannel(pilot));
+                        if (row >= 0 && row < rows.Length && SheetFormat.IsPilot(rows[row]) && !names.Contains(rows[row], SheetNameComparer.Instance))
+                        {
+                            names.Add(rows[row]);
+                            pilots.Add(pilot);
+                            unmatched.Remove(pilot);
+                        }
+                    }
+                }
+
+                string[] left = rows.Where(n => SheetFormat.IsPilot(n) && !names.Contains(n, SheetNameComparer.Instance)).ToArray();
+                for (int i = 0; i < left.Length && i < unmatched.Count; i++)
+                {
+                    names.Add(left[i]);
+                    pilots.Add(unmatched[i]);
+                }
+            }
+        }
+
         public void CreatePilotMap(Pilot[] assignedPilots)
         {
             pilotMap.Clear();
+            knownPilots.UnionWith(SheetFormatManager.EventManager.Event.Pilots.Select(p => p.ID));
 
             string[] sheetPilots = null;
             bool usingFirstRoundSlots = false;
@@ -387,13 +517,15 @@ namespace RaceLib.Format
             // If we don't have assigned pilots, we're probably generating from first-round sheet slots.
             if (assignedPilots == null || !assignedPilots.Any())
             {
-                assignedPilots = SheetFormatManager.RaceManager
-                    .GetRaces(round)
-                    .OrderBy(r => r.RaceNumber)
-                    .SelectMany(r => r.Pilots)
-                    .ToArray();
+                List<string> matchedNames = new List<string>();
+                List<Pilot> matchedPilots = new List<Pilot>();
+                if (round != null)
+                {
+                    MatchFirstRound(round, matchedNames, matchedPilots);
+                }
 
-                sheetPilots = SheetFormat.GetFirstRoundPilots().ToArray();
+                assignedPilots = matchedPilots.ToArray();
+                sheetPilots = matchedNames.Concat(SheetFormat.GetFirstRoundPilots().Except(matchedNames, SheetNameComparer.Instance)).ToArray();
                 usingFirstRoundSlots = true;
             }
             else
@@ -544,6 +676,8 @@ namespace RaceLib.Format
         public void GenerateRounds()
         {
             Round[] rounds = GetCreateRounds().ToArray();
+
+            PlaceLatePilots();
 
             foreach (Round round in rounds)
             {
@@ -734,6 +868,9 @@ namespace RaceLib.Format
 
         public void SetResult(Race race)
         {
+            // Whoever is in the race, before giving them results.
+            SyncRace(race);
+
             List<SheetResult> sheetResults = new List<SheetResult>();
 
             Result[] orderedResults = SheetFormatManager.EventManager.ResultManager.GetOrderedResults(race).ToArray();
@@ -747,10 +884,15 @@ namespace RaceLib.Format
                     continue;
 
                 int channelGroup = SheetFormatManager.EventManager.GetChannelGroupIndex(channel);
-                string pilotSheetName = GetPilotSheetName(result.Pilot);
+                string pilotSheetName = GetPilotSheetName(race, result.Pilot);
 
                 if (!string.IsNullOrEmpty(pilotSheetName))
                 {
+                    if (race.Ended)
+                    {
+                        flownAs[(race.ID, result.Pilot.ID)] = pilotSheetName;
+                    }
+
                     SheetResult sr = new SheetResult(pilotSheetName, result.Pilot.Name, channelGroup, position);
                     sheetResults.Add(sr);
                     position++;
@@ -767,6 +909,16 @@ namespace RaceLib.Format
                 return p;
             }
             return null;
+        }
+
+        private string GetPilotSheetName(Race race, Pilot pilot)
+        {
+            string name;
+            if (race.Ended && flownAs.TryGetValue((race.ID, pilot.ID), out name))
+            {
+                return name;
+            }
+            return GetPilotSheetName(pilot);
         }
 
         private string GetPilotSheetName(Pilot pilot)
@@ -822,25 +974,83 @@ namespace RaceLib.Format
             string eventType = race.Round.EventType.ToString();
             int roundNumber = race.RoundNumber - Offset;
 
-            // Get the specifc race.
-            SheetRace sfRace = SheetFormat.GetRaces(round.EventType.ToString(), round.RoundNumber - Offset).FirstOrDefault(r => r.Round == round.RoundNumber && r.Number == race.RaceNumber);
-            if (sfRace != null) 
-            {
-                string[] newPilotSheetNames = race.Pilots.Select(r => GetPilotSheetName(r)).ToArray();
-                string[] oldPilotSheetNames = sfRace.PilotChannels.Select(r => r.PilotSheetName).ToArray();
+            string[] rows = SheetFormat.GetRaceNames(eventType, roundNumber, race.RaceNumber);
+            if (rows == null)
+                return;
 
-                // foreach pilot that exists in the sheet, but not in the race.
-                foreach (string name in oldPilotSheetNames.Except(newPilotSheetNames, SheetNameComparer.Instance))
+            List<string> removed;
+            if (!takenOut.TryGetValue(race.ID, out removed))
+            {
+                // Not one of the sheet's races, e.g. an extra one added to the round.
+                if (rows.All(n => string.IsNullOrEmpty(n)))
+                    return;
+
+                removed = new List<string>();
+            }
+
+            string[] oldPilotSheetNames = rows.Where(n => SheetFormat.IsPilot(n)).ToArray();
+
+            // Someone who isn't in the bracket has no name in the sheet, so they'd be left out of the race when it's next
+            // made from the sheet. They take over the place of whoever they're in for, from here on.
+            foreach (Pilot pilot in race.Pilots.Where(p => p != null && string.IsNullOrEmpty(GetPilotSheetName(race, p))))
+            {
+                string free = GetFreeSheetName(race, oldPilotSheetNames.Concat(removed));
+                if (free == null)
                 {
-                    SheetFormat.SwapPilots(eventType, roundNumber, race.RaceNumber, name, "");
+                    Logger.Sheets.Log(this, $"{race}: {pilot.Name} has no place in '{Name}'");
+                    continue;
                 }
 
-                // foreach pilot that doesn't exist in the sheet but does in the race
-                foreach (string name in newPilotSheetNames.Except(oldPilotSheetNames, SheetNameComparer.Instance))
+                Logger.Sheets.Log(this, $"{race}: {pilot.Name} takes over '{free}' in '{Name}'");
+                pilotMap[free] = pilot;
+            }
+
+            string[] newPilotSheetNames = race.Pilots.Where(p => p != null).Select(p => GetPilotSheetName(race, p)).Where(n => !string.IsNullOrEmpty(n)).ToArray();
+
+            // foreach pilot that exists in the sheet, but not in the race.
+            foreach (string name in oldPilotSheetNames.Except(newPilotSheetNames, SheetNameComparer.Instance))
+            {
+                SheetFormat.SwapPilots(eventType, roundNumber, race.RaceNumber, name, "");
+                removed.Add(name);
+                takenOut[race.ID] = removed;
+            }
+
+            // foreach pilot that doesn't exist in the sheet but does in the race
+            foreach (string name in newPilotSheetNames.Except(oldPilotSheetNames, SheetNameComparer.Instance))
+            {
+                SheetFormat.SwapPilots(eventType, roundNumber, race.RaceNumber, "", name);
+                removed.RemoveAll(n => SheetNameComparer.Instance.Equals(n, name));
+            }
+        }
+
+        // A name for someone put into a race who hasn't one: that of a pilot they've replaced in it (fromRace), one no
+        // pilot has ever had, or in the first round, where every pilot has a race, that of anyone left without one.
+        private string GetFreeSheetName(Race race, IEnumerable<string> fromRace)
+        {
+            Race[] roundRaces = SheetFormatManager.RaceManager.GetRaces(race.Round).ToArray();
+
+            IEnumerable<string> names = fromRace.Concat(SheetFormat.GetPilots().Where(n => !pilotMap.ContainsKey(n)));
+
+            bool firstRound;
+            lock (Rounds)
+            {
+                firstRound = Rounds.FirstOrDefault() == race.Round;
+            }
+            if (firstRound)
+            {
+                names = names.Concat(SheetFormat.GetFirstRoundPilots());
+            }
+
+            foreach (string name in names)
+            {
+                // Not that of a pilot who's only been moved to another race of the round.
+                Pilot holder;
+                if (!pilotMap.TryGetValue(name, out holder) || !roundRaces.Any(r => r.HasPilot(holder)))
                 {
-                    SheetFormat.SwapPilots(eventType, roundNumber, race.RaceNumber, "", name);
+                    return name;
                 }
             }
+            return null;
         }
 
         // Returns a StandingsResult built from a standings table present in the sheet.

@@ -14,6 +14,10 @@ namespace Spreadsheets
         string GetText(int r, int c);
         void SetValue(int r, int c, object value);
 
+        // Empty if it's not a formula.
+        string GetFormula(int r, int c);
+        void SetFormula(int r, int c, string value);
+
         IEnumerable<string> GetRowText(int i);
         IEnumerable<string> GetColumnText(int i);
 

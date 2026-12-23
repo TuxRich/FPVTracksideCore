@@ -107,6 +107,11 @@ namespace Spreadsheets
             }
         }
 
+        public string GetFormula(int r, int c)
+        {
+            return sheet?.Cells[r, c].Formula ?? "";
+        }
+
         public void SetFormula(int r, int c, string value)
         {
             try

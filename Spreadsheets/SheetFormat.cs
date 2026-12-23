@@ -18,6 +18,9 @@ namespace Spreadsheets
 
         private ISheet sheet;
 
+        // What was in the cells of the names taken out of a race, by row and column.
+        private readonly Dictionary<(int, int), (string Name, string Formula)> takenOut = new Dictionary<(int, int), (string Name, string Formula)>();
+
         public int Channels { get; private set; }
         public string Name { get; private set; }
 
@@ -234,6 +237,27 @@ namespace Spreadsheets
             }
         }
 
+        // What's in a race's rows, by row, empty ones and formulas still waiting on a result included. Null if the sheet
+        // has no such round.
+        public string[] GetRaceNames(string eventType, int round, int race)
+        {
+            int column = GetColumn(eventType, round);
+            if (column <= 0 || Channels <= 0 || race < 1)
+                return null;
+
+            string[] names = new string[Channels];
+            for (int i = 0; i < Channels; i++)
+            {
+                names[i] = sheet.GetText(GetRaceRow(race) + i, column);
+            }
+            return names;
+        }
+
+        public bool IsPilot(string name)
+        {
+            return pilots.Contains(name, SheetNameComparer.Instance);
+        }
+
         private int GetRaceRow(int race)
         {
             return Channels * (race - 1) + 2;
@@ -316,10 +340,30 @@ namespace Spreadsheets
             {
                 for (int i = 0; i < Channels; i++)
                 {
-                    string sheetName = sheet.GetText(raceRowStart + i, nameColumn);
+                    int row = raceRowStart + i;
+                    string sheetName = sheet.GetText(row, nameColumn);
                     if (SheetNameComparer.Instance.Equals(sheetName, oldPilotSheetName))
                     {
-                        sheet.SetValue(raceRowStart + i, nameColumn, newPilotSheetName);
+                        (string Name, string Formula) was;
+                        if (string.IsNullOrEmpty(newPilotSheetName))
+                        {
+                            takenOut[(row, nameColumn)] = (sheetName, sheet.GetFormula(row, nameColumn));
+                            sheet.SetValue(row, nameColumn, newPilotSheetName);
+                        }
+                        else if (string.IsNullOrEmpty(sheetName) && takenOut.TryGetValue((row, nameColumn), out was) && was.Formula != "" && SheetNameComparer.Instance.Equals(was.Name, newPilotSheetName))
+                        {
+                            // Back where they were, e.g. they've only changed channel. As the formula, so a correction to
+                            // an earlier result still carries through.
+                            sheet.SetFormula(row, nameColumn, was.Formula);
+                            sheet.Calculate();
+                        }
+                        else
+                        {
+                            sheet.SetValue(row, nameColumn, newPilotSheetName);
+                        }
+
+                        // Only the one: a pilot put into a race with several empty rows would be in all of them.
+                        return;
                     }
                 }
             }

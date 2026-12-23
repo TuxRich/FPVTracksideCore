@@ -12,6 +12,7 @@ namespace DB.JSON
     {
         public const int FailureDelayMs = 1000;
         public const int FailureMaxDelay = 10 * FailureDelayMs;
+        public const int QuickRetriesMs = 200;
 
         private static JsonSerializerSettings Settings = new JsonSerializerSettings()
         {
@@ -22,9 +23,13 @@ namespace DB.JSON
 
         private Dictionary<string, T[]> cache;
 
+        // Files that are there but couldn't be read, so what's written next is without what was in them.
+        private HashSet<string> unreadable;
+
         public JsonIO()
         {
             cache = new Dictionary<string, T[]>();
+            unreadable = new HashSet<string>();
         }
 
         public T[] Read(string filename)
@@ -39,52 +44,55 @@ namespace DB.JSON
             if (!File.Exists(filename))
                 return new T[0];
 
-            string json = null;
+            Exception problem = null;
 
-            DateTime readTime = DateTime.MinValue;
-
-            bool success = false;
             int failDelay = 0;
-            while (!success && failDelay < FailureMaxDelay)
+            while (failDelay < FailureMaxDelay)
             {
                 try
                 {
-                    json = File.ReadAllText(filename);
-                    success = true;
-                    readTime = DateTime.Now;
-                }
-                catch
-                {
-                    failDelay += FailureSleep();
-                }
-            }
-
-            if (!success)
-                return new T[0];
-
+                    string json = JsonFile.Read(filename);
 #if DEBUG
-            Logger.Input.Log(null, filename);
+                    Logger.Input.Log(null, filename);
 #endif
+                    T[] result = JsonConvert.DeserializeObject<T[]>(json, Settings);
+                    if (result == null)
+                    {
+                        throw new JsonException("The file is empty");
+                    }
 
-            try
-            {
-                T[] result = JsonConvert.DeserializeObject<T[]>(json, Settings);
-                if (result == null)
-                {
-                    return new T[0];
+                    lock (cache)
+                    {
+                        cache[filename] = result;
+                        unreadable.Remove(filename);
+                    }
+
+                    return result;
                 }
-
-                lock (cache)
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    cache[filename] = result;
+                    problem = e;
+                    failDelay += FailureSleep(failDelay);
                 }
+                catch (Exception e)
+                {
+                    problem = e;
 
-                return result;
+                    // It's damaged, unless another PC is part way through writing it.
+                    if (failDelay >= QuickRetriesMs || DateTime.Now - File.GetLastWriteTime(filename) > TimeSpan.FromSeconds(5))
+                        break;
+
+                    failDelay += FailureSleep(failDelay);
+                }
             }
-            catch
+
+            lock (cache)
             {
-                return new T[0];
+                unreadable.Add(filename);
             }
+            JsonFile.Problem(filename, Path.GetFileName(filename) + " couldn't be read, so what's in it is missing. If it's saved again, a copy of the unreadable file is kept next to it.", problem);
+
+            return new T[0];
         }
 
         public int Write(string filename, IEnumerable<T> objs)
@@ -98,43 +106,67 @@ namespace DB.JSON
                 json = JsonConvert.SerializeObject(array, Settings);
                 count = array.Length;
             }
-            catch
+            catch (Exception e)
             {
                 lock (cache)
                 {
                     cache.Remove(filename);
                 }
+                JsonFile.Problem(filename, "Couldn't save " + Path.GetFileName(filename), e);
                 return 0;
             }
+
+            Exception problem = null;
 
             int failDelay = 0;
             while (failDelay < FailureMaxDelay)
             {
                 try
                 {
-                    File.WriteAllText(filename, json);
+                    bool keep;
+                    lock (cache)
+                    {
+                        keep = unreadable.Contains(filename);
+                    }
+
+                    if (keep)
+                    {
+                        JsonFile.KeepUnreadable(filename);
+                    }
+
+                    JsonFile.Write(filename, json);
 
                     lock (cache)
                     {
                         cache[filename] = array;
+                        unreadable.Remove(filename);
                     }
 
                     return count;
                 }
-                catch
+                catch (Exception e)
                 {
-                    failDelay += FailureSleep();
+                    problem = e;
+                    failDelay += FailureSleep(failDelay);
                 }
             }
             lock (cache)
             {
                 cache.Remove(filename);
             }
+            JsonFile.Problem(filename, "Couldn't save " + Path.GetFileName(filename), problem);
             return 0;
         }
 
-        private int FailureSleep()
+        private int FailureSleep(int failDelay)
         {
+            // Something else reading the file, e.g. a web page asking for it, is done with it in moments.
+            if (failDelay < QuickRetriesMs)
+            {
+                Thread.Sleep(20);
+                return 20;
+            }
+
             int randomSleep = (new Random()).Next(FailureDelayMs);
             Thread.Sleep(randomSleep);
             return randomSleep;

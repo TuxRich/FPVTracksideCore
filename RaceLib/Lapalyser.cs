@@ -69,14 +69,18 @@ namespace RaceLib
                 }
                 else
                 {
-                    Lap next = laps.Where(l => l.Detection.Time > current.Detection.Time).OrderBy(l => l.Detection.Time).FirstOrDefault();
+                    // Not one that's been ruled out itself: of two false passes in a row, each would vouch for the other.
+                    Lap next = laps.Where(l => l.Detection.Time > current.Detection.Time && l.Detection.Valid).OrderBy(l => l.Detection.Time).FirstOrDefault();
                     if (next != null)
                     {
+                        // Where the lap that ends with prev or current began: the pass before them, the holeshot included, or
+                        // the start of the race. This was always the start of the race, which made the lap long whichever
+                        // of the two ended it, so the wrong one was kept.
                         TimeSpan start = TimeSpan.Zero;
-                        Lap holeshot = laps.FirstOrDefault(l => l.Detection.IsHoleshot);
-                        if (holeshot != null)
+                        Lap before = race.GetLaps(l => l.Pilot == pilot && l.Detection.Valid && l.Detection.Time < prev.Detection.Time).OrderByDescending(l => l.Detection.Time).FirstOrDefault();
+                        if (before != null)
                         {
-                            start = holeshot.EndRaceTime;
+                            start = before.EndRaceTime;
                         }
 
                         // compare min lap times. the one with the smallest lap time will be the one to disqualify.

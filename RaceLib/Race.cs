@@ -593,6 +593,8 @@ namespace RaceLib
             return lap;
         }
 
+        // In the order they were flown. Laps has them in the order they were added, and one the timer missed can be added
+        // by hand once later ones are in.
         public Lap[] GetValidLaps(Pilot pilot, bool includeHoleshot)
         {
             if (!Valid)
@@ -602,11 +604,11 @@ namespace RaceLib
             {
                 if (includeHoleshot)
                 {
-                    return Laps.Where(l => l.Pilot == pilot && l.Detection != null && l.Detection.Valid).ToArray();
+                    return Laps.Where(l => l.Pilot == pilot && l.Detection != null && l.Detection.Valid).OrderBy(l => l.End).ToArray();
                 }
                 else
                 {
-                    return Laps.Where(l => l.Pilot == pilot && l.Detection != null && l.Detection.Valid && !l.Detection.IsHoleshot).ToArray();
+                    return Laps.Where(l => l.Pilot == pilot && l.Detection != null && l.Detection.Valid && !l.Detection.IsHoleshot).OrderBy(l => l.End).ToArray();
                 }
             }
         }
@@ -706,7 +708,7 @@ namespace RaceLib
                     laps = laps.Where(l => l.Number <= TargetLaps);
                 }
 
-                return laps.ToArray();
+                return laps.OrderBy(l => l.End).ToArray();
             }
         }
 
@@ -1108,9 +1110,15 @@ namespace RaceLib
             {
                 lastValidSector = Detection.RaceSectorCalculator(TargetLaps, 0);
             }
-            Detection detection = Detections.LastOrDefault(d => d.Valid && d.RaceSector <= lastValidSector && d.Pilot == pilot);
-            return detection;
+
+            // The furthest round the pilot got. It used to be the last one in the list, which is the last one added, so a
+            // missed lap added by hand afterwards was taken for the finish.
+            lock (Detections)
+            {
+                return Detections.Where(d => d.Valid && d.RaceSector <= lastValidSector && d.Pilot == pilot).OrderByDescending(d => d.RaceSector).ThenByDescending(d => d.Time).FirstOrDefault();
+            }
         }
+
         public int GetTrackPosition(Pilot pilot)
         {
             int position;

@@ -107,6 +107,13 @@ namespace RaceLib
             }
         }
 
+        // The race that's being flown, or counting down to its start. It can't be taken away or swapped for another until
+        // it's stopped. Only the open race: one that was never ended, e.g. by a crash, also counts as running.
+        public bool IsInProgress(Race race)
+        {
+            return race != null && race == CurrentRace && (PreRaceStartDelay || race.Running);
+        }
+
         public bool RaceFinished
         {
             get
@@ -563,8 +570,8 @@ namespace RaceLib
             {
                 if (!RaceStarted && currentRace.PilotCount == 0 && canClearRace)
                 {
-                    RemoveRace(currentRace, true);
-                    CurrentRace = null;
+                    if (RemoveRace(currentRace, true))
+                        CurrentRace = null;
                 }
 
                 OnPilotRemoved?.Invoke(pc);
@@ -675,7 +682,8 @@ namespace RaceLib
             if (raceStartCalledOff)
                 return true;
 
-            PreRaceStartDelay = false;
+            // Until the race has started PreRaceStartDelay stays on. CancelRaceStart does nothing without it, so when the
+            // start failed the timing systems were left running, and nothing was said.
             StaggeredStart = true;
             DateTime now = DateTime.Now;
 
@@ -683,7 +691,15 @@ namespace RaceLib
 
             if (!StartDetection(ref now))
             {
+                StaggeredStart = false;
                 return false;
+            }
+
+            // Stopped while the timing systems were starting. StopRace has queued the tidying up behind this.
+            if (raceStartCalledOff)
+            {
+                StaggeredStart = false;
+                return true;
             }
 
             if (!CanRunRace)
@@ -733,6 +749,7 @@ namespace RaceLib
                 CheckEventStart(db);
             }
 
+            PreRaceStartDelay = false;
             OnRaceStart?.Invoke(currentRace);
 
             int totalPilots = pilotChannels.Length;
@@ -781,27 +798,19 @@ namespace RaceLib
                 return false;
             }
 
+            // When it fails PreRaceStartDelay stays on, for CancelRaceStart to tidy up.
             if (!CanRunRace)
-            {
-                PreRaceStartDelay = false;
                 return false;
-            }
 
             Race currentRace = CurrentRace;
 
             if (currentRace == null)
-            {
-                PreRaceStartDelay = false;
                 return false;
-            }
-            
+
             if (currentRace.Type.UsesTimingSystem())
             {
-                if(!TimingSystemManager.IsDetecting)
-                {
-                    PreRaceStartDelay = false;
+                if (!TimingSystemManager.IsDetecting)
                     return false;
-                }
             }
 
             if (raceStartCalledOff)
@@ -1041,6 +1050,9 @@ namespace RaceLib
 
         public void ClearRace(Race race)
         {
+            if (IsInProgress(race))
+                return;
+
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
             {
                 race.ClearPilots(db);
@@ -1182,9 +1194,13 @@ namespace RaceLib
             return race;
         }
 
-        public void RemoveRace(Race remove, bool canRemoveEmptyRound)
+        public bool RemoveRace(Race remove, bool canRemoveEmptyRound)
         {
             Logger.RaceLog.LogCall(this, remove);
+
+            // Its laps stopped counting, with the timing systems left running.
+            if (IsInProgress(remove))
+                return false;
 
             if (CurrentRace == remove)
             {
@@ -1206,6 +1222,7 @@ namespace RaceLib
 
             EventManager.ResultManager.ClearPoints(remove);
             OnRaceRemoved?.Invoke(remove);
+            return true;
         }
 
         public void NextRace(bool unfinishedOnly)
@@ -1263,7 +1280,8 @@ namespace RaceLib
 
             if (currentRace != null && currentRace != race)
             {
-                if (currentRace.Running)
+                // The countdown starts whichever race is open when it ends.
+                if (IsInProgress(currentRace))
                     return false;
 
                 ClearRace();
@@ -1389,7 +1407,7 @@ namespace RaceLib
         {
             Logger.RaceLog.LogCall(this, race);
 
-            if (race != null)
+            if (race != null && !IsInProgress(race))
             {
                 using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
                 {
@@ -2115,17 +2133,18 @@ namespace RaceLib
                 return false;
             }
 
+            // Another race is in progress, or it's open on another PC.
+            if (toResume != CurrentRace && !SetRace(toResume))
+            {
+                return false;
+            }
+
             DateTime startOfPause = GetPauseStart(toResume);
 
             if (startOfPause != default(DateTime))
             {
                 TimeSpan pauseTime = DateTime.Now - startOfPause;
                 toResume.TotalPausedTime = pauseTime;
-            }
-
-            if (toResume != CurrentRace)
-            {
-                SetRace(toResume);
             }
 
             if (!SetListeningFrequencies(toResume))

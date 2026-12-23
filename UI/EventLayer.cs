@@ -1254,7 +1254,9 @@ namespace UI
                 TimeSpan staggeredTime = TimeSpan.FromSeconds(ApplicationProfileSettings.Instance.StaggeredStartDelaySeconds);
                 if (!EventManager.RaceManager.PreRaceStart())
                 {
-                    EventManager.RaceManager.CancelRaceStart(true);
+                    // It used to be started anyway.
+                    RaceStartFailed();
+                    return false;
                 }
 
                 AutoResetEvent wait = new AutoResetEvent(false);
@@ -1277,15 +1279,14 @@ namespace UI
 
                         if (DateTime.Now > timeout)
                         {
-                            EventManager.RaceManager.CancelRaceStart(true);
-                            ControlButtons.UpdateControlButtons();
+                            RaceStartFailed();
                             return;
                         }
                     }
 
                     if (!EventManager.RaceManager.StartStaggered(staggeredTime, SoundManager.StaggeredPilot))
                     {
-                        EventManager.RaceManager.CancelRaceStart(true);
+                        RaceStartFailed();
                     }
                     ControlButtons.UpdateControlButtons();
                 });
@@ -1302,7 +1303,7 @@ namespace UI
                     if (!EventManager.RaceManager.PreRaceStart())
                     {
                         failed = true;
-                        EventManager.RaceManager.CancelRaceStart(true);
+                        RaceStartFailed();
                     }
                     ControlButtons.UpdateControlButtons();
                 });
@@ -1337,7 +1338,7 @@ namespace UI
 
                         if (!EventManager.RaceManager.StartRace())
                         {
-                            EventManager.RaceManager.CancelRaceStart(true);
+                            RaceStartFailed();
                         }
                         ControlButtons.UpdateControlButtons();
                     });
@@ -1350,14 +1351,25 @@ namespace UI
 
                 workQueueStartStopRace.Enqueue(() =>
                 {
-                    EventManager.RaceManager.PreRaceStart();
-                    EventManager.RaceManager.StartRaceInLessThan(TimeSpan.Zero, TimeSpan.Zero);
+                    if (!EventManager.RaceManager.PreRaceStart() || !EventManager.RaceManager.StartRaceInLessThan(TimeSpan.Zero, TimeSpan.Zero))
+                    {
+                        RaceStartFailed();
+                    }
                     ControlButtons.UpdateControlButtons();
                 });
             }
 
             ControlButtons.UpdateControlButtons();
             return true;
+        }
+
+        // The recording is started before anything that can fail. It used to be left going, into the next race.
+        private void RaceStartFailed()
+        {
+            // First, as another race can be started as soon as this one's cancelled.
+            videoManager.StopRecording();
+            EventManager.RaceManager.CancelRaceStart(true);
+            ControlButtons.UpdateControlButtons();
         }
 
         public void StopRace()
@@ -1371,15 +1383,16 @@ namespace UI
             {
                 if (EventManager.RaceManager.PreRaceStartDelay)
                 {
+                    // First, as another race can be started as soon as this one's cancelled.
+                    videoManager.StopRecording();
                     EventManager.RaceManager.CancelRaceStart(false);
                     ControlButtons.UpdateControlButtons();
                 }
                 else
                 {
                     EventManager.RaceManager.EndRace();
+                    videoManager.StopRecording();
                 }
-
-                videoManager.StopRecording();
             });
         }
 

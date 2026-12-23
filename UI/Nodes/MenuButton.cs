@@ -335,12 +335,12 @@ namespace UI.Nodes
                 delete.AddItemConfirm("Delete all rounds & races", () =>
                 {
                     DeleteAllRaceData();
-                });
+                }, isNotRunningRace);
 
                 delete.AddItemConfirm("Delete all pilots", () =>
                 {
                     RemoveAllPilots();
-                });
+                }, isNotRunningRace);
 
                 root.AddItem("Refresh all race data", () =>
                 {
@@ -361,7 +361,7 @@ namespace UI.Nodes
                     {
                         DataDeleted?.Invoke();
                     });
-                });
+                }, isNotRunningRace);
             }
             root.AddBlank();
 

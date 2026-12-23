@@ -272,7 +272,7 @@ namespace UI.Nodes.Rounds
                     ern.MatchChannels += MatchChannels;
                     ern.SetRaceTypes += SetStageType;
                     ern.NeedFullRefresh += Refresh;
-                    ern.RemoveRound += RoundManager.RemoveRound;
+                    ern.RemoveRound += RemoveRound;
                     ern.FillRound += FillRound;
                     HookUp(ern);
                     AddChild(ern);
@@ -482,13 +482,43 @@ namespace UI.Nodes.Rounds
             Refresh();
         }
 
+        // The - on a round's heading, which is right next to the +. It took the round and its races without asking.
+        private void RemoveRound(Round round)
+        {
+            if (RoundManager.HasRaceInProgress(round))
+            {
+                GetLayer<PopupLayer>().PopupMessage(round + " can't be deleted while one of its races is running.");
+                return;
+            }
+
+            int races = EventManager.RaceManager.GetRaces(round).Count(r => !r.Ended);
+            if (races == 0)
+            {
+                RoundManager.RemoveRound(round);
+                return;
+            }
+
+            GetLayer<PopupLayer>().PopupConfirmation("Delete " + round + " and its " + (races == 1 ? "race?" : races + " races?"), () => { RoundManager.RemoveRound(round); });
+        }
+
+        // The - on a table of results
         private void RemoveResultStage(Round callingRound)
         {
-            if (callingRound.Stage != null)
+            Stage stage = callingRound.Stage;
+            if (stage == null)
             {
-                EventManager.RoundManager.DeleteStage(callingRound.Stage);
+                Refresh();
+                return;
             }
-            Refresh();
+
+            string question = "Delete " + stage.Name + " and this table?\n";
+            question += stage.PastedResults != null ? "The pasted results go with it." : "The rounds and races in it stay.";
+
+            GetLayer<PopupLayer>().PopupConfirmation(question, () =>
+            {
+                EventManager.RoundManager.DeleteStage(stage);
+                Refresh();
+            });
         }
 
         private void AddSumPoints(Round callingRound)

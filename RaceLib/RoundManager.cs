@@ -623,6 +623,12 @@ namespace RaceLib
             return newRound;
         }
 
+        public bool HasRaceInProgress(Round round)
+        {
+            Race current = RaceManager.CurrentRace;
+            return RaceManager.IsInProgress(current) && current.Round == round;
+        }
+
         public void RemoveRound(Round round)
         {
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
@@ -631,8 +637,12 @@ namespace RaceLib
             }
         }
 
+        // Does nothing while one of its races is in progress.
         public void RemoveRound(IDatabase db, Round round)
         {
+            if (HasRaceInProgress(round))
+                return;
+
             Race[] toRemove = RaceManager.Races.Where(r => r.Round == round && !r.Ended).ToArray();
             foreach (Race remove in toRemove)
             {
@@ -925,7 +935,7 @@ namespace RaceLib
                         RaceManager.RemoveRace(race, false);
                     }
 
-                    if (finished.Any())
+                    if (finished.Any() || HasRaceInProgress(r))
                     {
                         r.Stage = null;
                         db.Update(r);

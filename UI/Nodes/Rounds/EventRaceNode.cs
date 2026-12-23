@@ -275,7 +275,7 @@ namespace UI.Nodes.Rounds
                         PlatformTools.Clipboard.SetText(textResults);
                     });
 
-                    mm.AddItemConfirm("Reset Race", () => { EventManager.RaceManager.ResetRace(Race); Refresh(); });
+                    mm.AddItemConfirm("Reset Race", () => { EventManager.RaceManager.ResetRace(Race); Refresh(); }, !EventManager.RaceManager.IsInProgress(Race));
                 }
                 else if (CanEditRaces)
                 {
@@ -305,12 +305,12 @@ namespace UI.Nodes.Rounds
                         });
                     }
 
-                    mm.AddItemConfirm("Clear Race", () => { EventManager.RaceManager.ClearRace(Race); SyncSheetChange(); Refresh(); });
+                    mm.AddItemConfirm("Clear Race", () => { EventManager.RaceManager.ClearRace(Race); SyncSheetChange(); Refresh(); }, !EventManager.RaceManager.IsInProgress(Race));
                 }
 
                 if (CanEditRaces)
                 {
-                    mm.AddItemConfirm("Delete Race", () => { EventManager.RaceManager.RemoveRace(Race, false); SyncSheetChange(); Refresh(true); });
+                    mm.AddItemConfirm("Delete Race", () => { EventManager.RaceManager.RemoveRace(Race, false); SyncSheetChange(); Refresh(true); }, !EventManager.RaceManager.IsInProgress(Race));
                 }
 
                 mm.AddSubmenu("Set Race Bracket", SetBracket, Enum.GetValues(typeof(Brackets)).OfType<Brackets>().ToArray());

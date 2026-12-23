@@ -12,6 +12,7 @@ namespace ImageServer
     // each frame's size, and whether it's a key frame, from the H.264 in the mdat box; when each was, from the recording
     // info's frame times; and the H.264 parameter sets, which the stream doesn't have. The recorder saves those alongside
     // (see GetParameterSetsFilename), or failing that they're taken from another recording they fit.
+    // Nothing that was recorded is taken out: whatever can't be read is left where it is, and just isn't in the index.
     public static class Mp4Repair
     {
         // Anything newer could still be being written.
@@ -110,18 +111,31 @@ namespace ImageServer
                 uint[] durations = GetDurations(frames.Sizes.Count, frameTimes, parameters.FrameRate, lastWriteUtc);
                 byte[] moov = CreateMoov(frames, parameters, durations, payloadStart);
 
-                // If this is interrupted the file's still unfinished, and it's repaired next time: the index goes after
-                // the last whole frame, and the mdat box only gets its size once it's written.
-                stream.SetLength(frames.End);
-                stream.Position = frames.End;
-                stream.Write(moov, 0, moov.Length);
-                stream.Flush(true);
+                // The index goes after everything that was recorded, with the mdat box holding all of that. It used to go
+                // after the last frame that could be read, with the rest of the file cut off to make way for it. If this is
+                // interrupted the file's still unfinished, and it's repaired next time: the mdat box only gets its size
+                // once the index is written.
+                long end = stream.Length;
+                byte[] mdatHeader = CreateMdatHeader(mdat.Position, payloadStart, end);
+                try
+                {
+                    stream.Position = end;
+                    stream.Write(moov, 0, moov.Length);
+                    stream.Flush(true);
+                }
+                catch
+                {
+                    // e.g. the disk is full. Only what this added.
+                    stream.SetLength(end);
+                    throw;
+                }
 
-                WriteMdatHeader(stream, mdat.Position, payloadStart, frames.End);
+                stream.Position = mdat.Position;
+                stream.Write(mdatHeader, 0, mdatHeader.Length);
                 stream.Flush(true);
 
                 TimeSpan length = TimeSpan.FromSeconds(durations.Sum(d => (double)d) / timescale);
-                Logger.VideoLog.LogStatic("Repaired unfinished recording", file.FullName, frames.Sizes.Count + " frames", length, parameters.Width + "x" + parameters.Height, "parameter sets from " + source);
+                Logger.VideoLog.LogStatic("Repaired unfinished recording", file.FullName, frames.Sizes.Count + " frames", length, parameters.Width + "x" + parameters.Height, "parameter sets from " + source, (end - frames.End) + " bytes after the last frame that can be read, left as they are");
                 return true;
             }
         }
@@ -753,7 +767,7 @@ namespace ImageServer
             }
         }
 
-        private static void WriteMdatHeader(FileStream stream, long mdatPosition, long payloadStart, long end)
+        private static byte[] CreateMdatHeader(long mdatPosition, long payloadStart, long end)
         {
             long size = end - mdatPosition;
 
@@ -773,9 +787,7 @@ namespace ImageServer
                 w.Type("mdat");
             }
 
-            byte[] header = w.ToArray();
-            stream.Position = mdatPosition;
-            stream.Write(header, 0, header.Length);
+            return w.ToArray();
         }
 
         private static byte[] ReadBytes(FileStream stream, long position, int count)

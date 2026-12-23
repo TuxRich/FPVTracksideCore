@@ -194,7 +194,8 @@ namespace UI.Nodes.Rounds
 
             nodeCount += ordered.Select(t => t.Bracket).Distinct().Count();
 
-            Columns = (int)Math.Ceiling(nodeCount / (float)pilotsPerColumn);
+            // Always at least one column, or a table without any pilots has no width and can't be seen.
+            Columns = Math.Max(1, (int)Math.Ceiling(nodeCount / (float)pilotsPerColumn));
 
             float width = 1.0f / Columns;
 

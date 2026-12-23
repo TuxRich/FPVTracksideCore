@@ -48,6 +48,12 @@ namespace UI
 
         private AlreadyRunningLayer alreadyRunning;
 
+        // What to go back to, if the app was started again after the graphics driver stopped. Set before it's run.
+        public ReopenInfo Reopen { get; set; }
+
+        private GraphicsRecovery graphicsRecovery;
+        private volatile bool readyToReopen;
+
         public DirectoryInfo Log { get; private set; }
         public DirectoryInfo Data { get; private set; }
         public DirectoryInfo Themes { get; private set; }
@@ -84,6 +90,18 @@ namespace UI
 
             Logger.Init(Log);
 
+            DB.JSON.JsonFile.OnProblem += (message) =>
+            {
+                EventLayer current = eventLayer;
+                if (current != null && !current.IsDisposed)
+                {
+                    current.PopupOutsideRace(message);
+                }
+                else
+                {
+                    PlatformTools.Invoke(() => Popuper.PopupCombinedMessage(message));
+                }
+            };
 
             FileInfo[] oldConfigs = Data.GetFiles("*.xml").Where(r => !r.Name.EndsWith("GeneralSettings.xml")).ToArray();
             if (oldConfigs.Any())
@@ -122,6 +140,8 @@ namespace UI
         protected override void Dispose(bool disposing)
         {
             Logger.UI.Log(this, this.ToString(), "Dispose");
+
+            graphicsRecovery?.Dispose();
 
             Background.Dispose();
 
@@ -238,6 +258,8 @@ namespace UI
         {
             Logger.UI.Log(this, this.Window.Title, "LoadContent");
 
+            WatchGraphicsDevice();
+
             base.LoadContent();
 
             if (Theme.Current == null)
@@ -305,6 +327,41 @@ namespace UI
             loadingLayer.WorkQueue.Enqueue("Startup", Startup);
         }
 
+        private void WatchGraphicsDevice()
+        {
+            try
+            {
+                IGraphicsDeviceWatch watch = PlatformTools.WatchGraphicsDevice(GraphicsDevice);
+                if (watch == null)
+                    return;
+
+                if (graphicsRecovery == null)
+                {
+                    graphicsRecovery = new GraphicsRecovery(PlatformTools, Reopen, PrepareToReopen);
+                }
+                graphicsRecovery.SetWatch(watch);
+            }
+            catch (Exception e)
+            {
+                Logger.UI.LogException(this, e);
+            }
+        }
+
+        // Called when the graphics driver has stopped, from GraphicsRecovery's thread.
+        private ReopenInfo PrepareToReopen()
+        {
+            EventLayer current = eventLayer;
+            if (current == null || current.IsDisposed)
+                return new ReopenInfo();
+
+            return new ReopenInfo()
+            {
+                Event = current.EventManager.EventId,
+                Review = openedForReview,
+                Race = current.PrepareToReopen()
+            };
+        }
+
         private void DatabaseUpgrade()
         {
             using (IDatabase db = DatabaseFactory.Open(Guid.Empty))
@@ -315,7 +372,14 @@ namespace UI
 
         public virtual void Startup()
         {
-            if (ApplicationProfileSettings.Instance.ShowWelcomeScreen && !hasEverShownEventSelector)
+            if (Reopen != null && Reopen.Event != Guid.Empty)
+            {
+                hasEverShownEventSelector = true;
+
+                // From Update, as LoadContent may still have loading to queue that the event needs, such as the video.
+                readyToReopen = true;
+            }
+            else if (ApplicationProfileSettings.Instance.ShowWelcomeScreen && !hasEverShownEventSelector)
             {
                 ShowWelcomeSetup();
             }
@@ -541,6 +605,10 @@ namespace UI
             {
                 if (eventLayer != null)
                 {
+                    // Only the first time.
+                    eventLayer.Reopened = Reopen;
+                    Reopen = null;
+
                     eventLayer.FinalSetup();
 
                     // Shown at once. It faded in over a third of a second, which was that much longer to wait each
@@ -571,6 +639,8 @@ namespace UI
 
         public void ErrorLoadingEvent(WorkItem arg1, Exception arg2)
         {
+            Reopen = null;
+
             if (eventLayer != null)
             {
                 eventLayer.Dispose();
@@ -591,6 +661,15 @@ namespace UI
         protected override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
+
+            if (readyToReopen)
+            {
+                readyToReopen = false;
+                loadingLayer.WorkQueue.Enqueue("Setting Event", () =>
+                {
+                    StartEvent(Reopen.Event, Profile, Reopen.Review);
+                });
+            }
 
             if (LayerStack != null && LayerStack.InputEventFactory != null)
             {

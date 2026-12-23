@@ -130,6 +130,31 @@ namespace WindowsPlatform
             return output;
         }
 
+        public override IGraphicsDeviceWatch WatchGraphicsDevice(Microsoft.Xna.Framework.Graphics.GraphicsDevice graphicsDevice)
+        {
+            return new Direct3DDeviceWatch((SharpDX.Direct3D11.Device)graphicsDevice.Handle);
+        }
+
+        public override bool StartAgain(string[] arguments)
+        {
+            System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath);
+            startInfo.WorkingDirectory = WorkingDirectory.FullName;
+            foreach (string argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(startInfo))
+            {
+                return process != null;
+            }
+        }
+
+        public override void ShowSystemMessage(string message)
+        {
+            MessageBox.Show(message, "FPVTrackside", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly);
+        }
+
         public override void Invoke(Action value)
         {
             Control.BeginInvoke(value);
@@ -214,6 +239,29 @@ namespace WindowsPlatform
                 directory = file.DirectoryName;
             }
             System.Diagnostics.Process.Start("explorer.exe", directory);
+        }
+    }
+
+    public class Direct3DDeviceWatch : IGraphicsDeviceWatch
+    {
+        private SharpDX.Direct3D11.Device device;
+
+        public Direct3DDeviceWatch(SharpDX.Direct3D11.Device device)
+        {
+            // A reference of its own, so it's still there to ask if MonoGame has let go of it.
+            this.device = device.QueryInterface<SharpDX.Direct3D11.Device>();
+        }
+
+        public string GetProblem()
+        {
+            SharpDX.Result reason = device.DeviceRemovedReason;
+            return reason.Failure ? reason.ToString() : null;
+        }
+
+        public void Dispose()
+        {
+            device?.Dispose();
+            device = null;
         }
     }
 

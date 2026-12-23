@@ -57,6 +57,23 @@ namespace UI.Video
         // through it, and starting it again mustn't delete what it has so far. See KeepRecordedPart.
         private readonly List<ICaptureFrameSource> hasRecorded = new List<ICaptureFrameSource>();
 
+        // The race was already being recorded, by this app before it was closed or crashed. Begins with KeepRecordedPart too.
+        private bool carryOnRecording;
+
+        // When each source began its current recording, and how many in a row have ended almost at once.
+        private readonly Dictionary<ICaptureFrameSource, DateTime> recordingSince = new Dictionary<ICaptureFrameSource, DateTime>();
+        private readonly Dictionary<ICaptureFrameSource, int> shortRecordings = new Dictionary<ICaptureFrameSource, int>();
+        private readonly Dictionary<ICaptureFrameSource, DateTime> notRecordingSince = new Dictionary<ICaptureFrameSource, DateTime>();
+
+        // Below this recording stops, so there's room left to save the race itself. A race can't be started below 1 GB.
+        private static long minimumRecordingSpace = 500L * 1024 * 1024;
+
+        // The race should be being recorded and isn't, or not all of it. Shown with the video status until the next race.
+        public bool RecordingFailed { get; private set; }
+
+        // What's wrong with the recording, for the user. Raised once for each problem, from the video thread.
+        public event Action<string> OnRecordingProblem;
+
         private List<FrameSource> needsInitialize;
         private List<IDisposable> needsDispose;
 
@@ -493,12 +510,17 @@ namespace UI.Video
         }
 
 
-        public void StartRecording(Race race)
+        public void StartRecording(Race race, bool carryOn = false)
         {
             this.race = race;
+            RecordingFailed = false;
             lock (recording)
             {
                 hasRecorded.Clear();
+                recordingSince.Clear();
+                shortRecordings.Clear();
+                notRecordingSince.Clear();
+                carryOnRecording = carryOn;
                 foreach (ICaptureFrameSource source in frameSources.OfType<ICaptureFrameSource>().Where(r => r.VideoConfig.RecordVideoForReplays))
                 {
                     // if all feeds on this source are FPV, only record if they're visible..
@@ -539,6 +561,39 @@ namespace UI.Video
             mutex.Set();
         }
 
+        // Finishes off the recordings and waits for that, but no longer than the time given.
+        public void FinishRecordings(TimeSpan timeLimit)
+        {
+            Func<bool> finished = () =>
+            {
+                lock (frameSources)
+                {
+                    return !frameSources.OfType<ICaptureFrameSource>().Any(r => r.Recording || r.Finalising);
+                }
+            };
+
+            if (finished())
+                return;
+
+            DateTime start = DateTime.Now;
+            StopRecording();
+
+            while (!finished() && DateTime.Now - start < timeLimit / 2)
+            {
+                Thread.Sleep(50);
+            }
+
+            if (!finished())
+            {
+                // A recording is finished with the next frame from the camera, and none are coming. Closing the camera
+                // finishes it too.
+                Task closing = Task.Run(StopDevices);
+                closing.Wait(timeLimit / 2);
+            }
+
+            Logger.VideoLog.Log(this, "Finish recordings", (finished() ? "Finished" : "Gave up") + " after " + (DateTime.Now - start));
+        }
+
         private string GetRecordingFilename(Race race, FrameSource source)
         {
             int index = frameSources.IndexOf(source);
@@ -555,7 +610,46 @@ namespace UI.Video
                 if (string.IsNullOrEmpty(source.Filename))
                     return true;
 
-                FileInfo video = new FileInfo(IOTools.ResolveFromWorkingDirectory(source.Filename));
+                return KeepRecordedPart(new FileInfo(IOTools.ResolveFromWorkingDirectory(source.Filename)));
+            }
+            catch (Exception e)
+            {
+                Logger.VideoLog.LogException(this, e);
+                return false;
+            }
+        }
+
+        // What was recorded of the race before the app was closed, e.g. as the graphics driver had stopped.
+        private bool KeepEarlierRecording(ICaptureFrameSource source)
+        {
+            try
+            {
+                FileInfo recording = new FileInfo(GetRecordingFilename(race, (FrameSource)source));
+                if (!recording.Directory.Exists)
+                    return true;
+
+                string[] extensions = VideoFrameWorks.Available.SelectMany(f => f.GetFileExtensions()).Distinct().ToArray();
+                foreach (FileInfo video in recording.Directory.GetFiles(recording.Name + ".*"))
+                {
+                    if (video.NoExtension() == recording.FullName && extensions.Any(x => x.EndsWith(video.Extension, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (!KeepRecordedPart(video))
+                            return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                Logger.VideoLog.LogException(this, e);
+                return false;
+            }
+        }
+
+        private bool KeepRecordedPart(FileInfo video)
+        {
+            try
+            {
                 if (!video.Exists || video.Length == 0)
                     return true;
 
@@ -568,10 +662,31 @@ namespace UI.Video
                 }
 
                 FileInfo info = GetRecordingInfoFileName(video);
+                FrameTime[] frameTimes = new FrameTime[0];
+                if (info.Exists)
+                {
+                    try
+                    {
+                        frameTimes = IOTools.ReadSingle<RecodingInfo>(info.Directory.FullName, info.Name)?.FrameTimes ?? frameTimes;
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.VideoLog.LogException(this, e);
+                    }
+                }
+
+                string parameterSets = Mp4Repair.GetParameterSetsFilename(video.FullName);
 
                 string keptAs = noExtension + ".part" + part + video.Extension;
                 File.Move(video.FullName, keptAs);
                 Logger.VideoLog.Log(this, "Recording stopped part way through the race. Kept what there is as", keptAs);
+
+                // Needed to repair it, if it was never finished. A replay does that when it opens a recording, but not this.
+                if (File.Exists(parameterSets))
+                {
+                    File.Move(parameterSets, Mp4Repair.GetParameterSetsFilename(keptAs), true);
+                }
+                Task.Run(() => RepairKeptPart(keptAs, frameTimes));
 
                 // Not as .recordinfo.xml, which is what a replay looks for.
                 if (info.Exists)
@@ -584,6 +699,122 @@ namespace UI.Video
             {
                 Logger.VideoLog.LogException(this, e);
                 return false;
+            }
+        }
+
+        private static void RepairKeptPart(string filename, FrameTime[] frameTimes)
+        {
+            // One written to a moment ago is left alone, as it may still be being written.
+            Thread.Sleep(Mp4Repair.MinimumAge + TimeSpan.FromSeconds(5));
+            Mp4Repair.RepairIfUnfinished(filename, frameTimes);
+        }
+
+        // Null if it can't be told.
+        public long? GetFreeSpace()
+        {
+            try
+            {
+                return new DriveInfo(EventDirectory.FullName).AvailableFreeSpace;
+            }
+            catch (Exception)
+            {
+                // Can't be told, e.g. a network folder.
+                return null;
+            }
+        }
+
+        // As GetRecordingTimeLeft, from the last time the video thread looked.
+        public TimeSpan? RecordingTimeLeft
+        {
+            get
+            {
+                double seconds = recordingSecondsLeft;
+                return double.IsNaN(seconds) ? null : TimeSpan.FromSeconds(seconds);
+            }
+        }
+        private double recordingSecondsLeft = double.NaN;
+
+        // How much longer the cameras set to record can record for before the disk is full. Null if none are, or it can't
+        // be told.
+        public TimeSpan? GetRecordingTimeLeft()
+        {
+            // As the encoders are set, see H264Encoder.GetBitRate.
+            double bytesPerSecond = VideoConfigs.ToArray().Where(vc => vc != null && vc.RecordVideoForReplays)
+                .Sum(vc => vc.RecordResolution * 16.0 / 9 * vc.RecordResolution * vc.RecordFrameRate * 12000000 / (1280 * 720 * 30) / 8);
+
+            long? free = GetFreeSpace();
+            if (free == null || bytesPerSecond <= 0)
+                return null;
+
+            return TimeSpan.FromSeconds(Math.Max(0, free.Value - minimumRecordingSpace) / bytesPerSecond);
+        }
+
+        private void RecordingProblem(string problem)
+        {
+            Logger.VideoLog.Log(this, problem, "", Logger.LogType.Error);
+            RecordingFailed = true;
+            OnRecordingProblem?.Invoke(problem);
+        }
+
+        // Call with recording locked.
+        private void CheckRecording()
+        {
+            if (!recording.Any())
+                return;
+
+            long? free = GetFreeSpace();
+            if (free != null && free < minimumRecordingSpace)
+            {
+                recording.Clear();
+                hasRecorded.Clear();
+                RecordingProblem("Recording was stopped because the disk is almost full. What was recorded before that is kept.\nMake some room on " + EventDirectory.Root + " before the next race.");
+                return;
+            }
+
+            foreach (ICaptureFrameSource source in recording.ToArray())
+            {
+                string name = source.VideoConfig.DeviceName;
+                DateTime since;
+
+                if (source.Recording)
+                {
+                    notRecordingSince.Remove(source);
+                    if (!recordingSince.ContainsKey(source))
+                    {
+                        recordingSince.Add(source, DateTime.Now);
+                    }
+                }
+                else if (recordingSince.TryGetValue(source, out since))
+                {
+                    // It stopped by itself. It's about to be started again, but not forever if that doesn't last either.
+                    recordingSince.Remove(source);
+
+                    int inARow = 0;
+                    if (DateTime.Now - since < TimeSpan.FromSeconds(30))
+                    {
+                        shortRecordings.TryGetValue(source, out inARow);
+                        inARow++;
+                    }
+                    shortRecordings[source] = inARow;
+
+                    if (inARow >= 3)
+                    {
+                        recording.Remove(source);
+                        RecordingProblem("The recording of " + name + " keeps failing, so the rest of the race isn't being recorded.");
+                    }
+                    else if (!RecordingFailed)
+                    {
+                        RecordingProblem("The recording of " + name + " stopped part way through the race and was started again. The part before that is kept in the race's folder, but isn't shown in the replay.");
+                    }
+                }
+                else if (!notRecordingSince.TryGetValue(source, out since))
+                {
+                    notRecordingSince.Add(source, DateTime.Now);
+                }
+                else if (DateTime.Now - since > TimeSpan.FromSeconds(10) && !RecordingFailed && ((FrameSource)source).Connected)
+                {
+                    RecordingProblem(name + " isn't being recorded: the recording couldn't be started.");
+                }
             }
         }
 
@@ -897,6 +1128,8 @@ namespace UI.Video
                     if (!runWorker)
                         break;
 
+                    recordingSecondsLeft = GetRecordingTimeLeft()?.TotalSeconds ?? double.NaN;
+
                     if (someFinalising)
                     {
                         if (!Finalising)
@@ -911,10 +1144,18 @@ namespace UI.Video
                     {
                         try
                         {
+                            CheckRecording();
+
                             foreach (ICaptureFrameSource source in recording)
                             {
                                 if (!source.Recording)
                                 {
+                                    // The last one is still being finished off.
+                                    if (hasRecorded.Contains(source) && source.Finalising)
+                                    {
+                                        continue;
+                                    }
+
                                     FrameSource frameSource = source as FrameSource;
                                     if (frameSource != null)
                                     {
@@ -930,13 +1171,24 @@ namespace UI.Video
                                         continue;
                                     }
 
+                                    if (carryOnRecording && !hasRecorded.Contains(source) && !KeepEarlierRecording(source))
+                                    {
+                                        continue;
+                                    }
+
                                     string filename = GetRecordingFilename(race, (FrameSource)source);
                                     source.StartRecording(filename);
                                     doCountClean = true;
 
-                                    if (source.Recording && !hasRecorded.Contains(source))
+                                    if (source.Recording)
                                     {
-                                        hasRecorded.Add(source);
+                                        // Noted here, as it can end again before CheckRecording next looks.
+                                        recordingSince[source] = DateTime.Now;
+
+                                        if (!hasRecorded.Contains(source))
+                                        {
+                                            hasRecorded.Add(source);
+                                        }
                                     }
 
                                     needsVideoInfoWrite.Add((FrameSource)source);

@@ -64,6 +64,12 @@ namespace WindowsMediaPlatform.MediaFoundation
         {
             int result = base.BufferCB(sampleTime, buffer, bufferLen);
             recorder.WriteSampleFromBuffer(sampleTime, buffer, bufferLen);
+
+            // The recorder ends a recording it can't write to. VideoManager then begins another.
+            if (Recording && !recorder.Recording)
+            {
+                Recording = false;
+            }
             return result;
         }
 

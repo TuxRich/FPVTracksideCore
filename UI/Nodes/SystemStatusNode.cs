@@ -416,10 +416,29 @@ namespace UI.Nodes
                 }
                 else
                 {
-                    string[] statuses = fps > 0
-                                        ? new string[] { height + "p", (int)Math.Ceiling(fps) + "Hz" }
-                                        : new string[] { height + "p" };
-                    SetStatus(statuses.GetFromCurrentTime(updateEverySeconds), connected);
+                    List<string> statuses = new List<string>() { height + "p" };
+                    if (fps > 0)
+                    {
+                        statuses.Add((int)Math.Ceiling(fps) + "Hz");
+                    }
+
+                    bool ok = connected;
+                    if (VideoConfig.RecordVideoForReplays)
+                    {
+                        TimeSpan? left = VideoManager.RecordingTimeLeft;
+                        if (VideoManager.RecordingFailed)
+                        {
+                            statuses.Add("No Rec");
+                            ok = false;
+                        }
+                        else if (left < TimeSpan.FromHours(1))
+                        {
+                            // How long can still be recorded for.
+                            statuses.Add((int)left.Value.TotalMinutes + "m left");
+                            ok = false;
+                        }
+                    }
+                    SetStatus(statuses.ToArray().GetFromCurrentTime(updateEverySeconds), ok);
                     recordingIcon.Visible = recording;
                 }
             }

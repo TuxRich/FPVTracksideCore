@@ -15,7 +15,7 @@ namespace ImageServer
     public static class Mp4Repair
     {
         // Anything newer could still be being written.
-        private static readonly TimeSpan minimumAge = TimeSpan.FromSeconds(30);
+        public static readonly TimeSpan MinimumAge = TimeSpan.FromSeconds(30);
 
         private const int timescale = 90000;
 
@@ -42,7 +42,7 @@ namespace ImageServer
                         return false;
                 }
 
-                if (DateTime.UtcNow - file.LastWriteTimeUtc < minimumAge)
+                if (DateTime.UtcNow - file.LastWriteTimeUtc < MinimumAge)
                 {
                     Logger.VideoLog.LogStatic("Unfinished recording may still be being written, not repairing", filename);
                     return false;

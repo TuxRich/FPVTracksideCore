@@ -14,7 +14,7 @@ namespace FPVTracksideCore
         /// </summary>
         //[STAThread]
         [MTAThread]
-        static void Main()
+        static void Main(string[] args)
         {
 #if !DEBUG
             try
@@ -30,8 +30,13 @@ namespace FPVTracksideCore
                     MessageBox.Show(e.Exception.ToString(), e.Exception.GetType().Name);
                 };
 
+                // Started by a copy of the app whose graphics driver had stopped, to take over from it.
+                UI.ReopenInfo reopen = UI.ReopenInfo.Parse(args);
+                reopen?.WaitForOldProcess();
+
                 using (var game = new FPVTracksideCoreGame())
                 {
+                    game.Reopen = reopen;
                     game.Run();
                 }
             }

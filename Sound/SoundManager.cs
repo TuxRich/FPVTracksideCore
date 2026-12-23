@@ -101,6 +101,9 @@ namespace Sound
 
         private CancellationTokenSource startCountdownCts;
 
+        // While the emergency stop is being announced, which nothing should cut off.
+        private DateTime emergencyStopUntil;
+
         private static readonly (int seconds, SoundKey key)[] StartCountdownSchedule =
         {
             (8, SoundKey.StartRaceIn8),
@@ -888,7 +891,7 @@ namespace Sound
 
         public void RaceOver()
         {
-            StopSound();
+            StopSoundForRaceEnd();
 
             SoundKey soundKey;
 
@@ -1134,7 +1137,7 @@ namespace Sound
 
         private void RaceManager_OnRaceCancelled(Race arg1, bool failure)
         {
-            StopSound();
+            StopSoundForRaceEnd();
             if (failure)
             {
                 TimingSystemFailure();
@@ -1220,7 +1223,18 @@ namespace Sound
         public void EmergencyStop()
         {
             StopSound();
-            PlaySound(SoundKey.EmergencyStop);
+
+            emergencyStopUntil = DateTime.Now + TimeSpan.FromSeconds(10);
+            PlaySound(SoundKey.EmergencyStop, () => { emergencyStopUntil = DateTime.MinValue; }, new SpeechParameters() { Priority = 20000 });
+        }
+
+        // "Race over" comes moments after an emergency stop, and used to cut it off before a word had been said.
+        private void StopSoundForRaceEnd()
+        {
+            if (DateTime.Now >= emergencyStopUntil)
+            {
+                StopSound();
+            }
         }
 
         public void QRCheckedIn(Pilot pilot, Channel channel)

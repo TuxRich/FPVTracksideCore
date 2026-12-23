@@ -59,6 +59,10 @@ namespace WindowsMediaPlatform.MediaFoundation
         // encoder has them, for repairing it if it never is (see Mp4Repair).
         private bool parameterSetsSaved;
 
+        // Frames in a row that couldn't be written, and how many before it's taken that no more can be.
+        private int failedWrites;
+        private const int maxFailedWrites = 30;
+
         public bool Recording { get; private set; }
         public bool Suspended { get { return suspended && Recording; } }
         public string Filename { get; private set; }
@@ -634,18 +638,26 @@ namespace WindowsMediaPlatform.MediaFoundation
                 if (writer == null || sample == null)
                     return;
 
-                HResult hr;
+                HResult hr = HResult.S_OK;
 
                 if (!hasBegun)
                 {
                     hr = writer.BeginWriting();
-                    MFError.ThrowExceptionForHR(hr);
-                    hasBegun = true;
+                    hasBegun = MFHelper.Succeeded(hr);
                 }
 
-                hr = writer.WriteSample(sink_stream, sample);
-                MFError.ThrowExceptionForHR(hr);
+                if (hasBegun)
+                {
+                    hr = writer.WriteSample(sink_stream, sample);
+                }
 
+                if (MFHelper.Failed(hr))
+                {
+                    WriteFailed(hr);
+                    return;
+                }
+
+                failedWrites = 0;
                 SaveParameterSets();
 
                 if (flushing && sampleTime >= recordingTargetLength)
@@ -660,6 +672,32 @@ namespace WindowsMediaPlatform.MediaFoundation
                     Task.Run(() => FlushFinalize());
                 }
             }
+        }
+
+        // The disk is full or gone, or the encoder has failed. This used to go on for the rest of the race with nothing
+        // being recorded and nothing to show it, and as finishing the file was after the write that failed, it never was.
+        // Call with writerLocker held.
+        private void WriteFailed(HResult hr)
+        {
+            failedWrites++;
+            if (failedWrites == 1)
+            {
+                Logger.VideoLog.Log(this, "Couldn't write to " + Filename + " after " + receivedDuration, hr.ToString() + " " + MFError.GetErrorText(hr), Logger.LogType.Error);
+            }
+
+            if (failedWrites < maxFailedWrites && !flushing)
+                return;
+
+            Logger.VideoLog.Log(this, "Ending the recording, as it can't be written to", Filename, Logger.LogType.Error);
+            lock (timingLocker)
+            {
+                EndRecording();
+            }
+
+            // See CommitSample for why it's not done here.
+            finalisingWriter = true;
+            flushing = false;
+            Task.Run(() => FlushFinalize());
         }
 
         private void SaveParameterSets()
@@ -698,6 +736,7 @@ namespace WindowsMediaPlatform.MediaFoundation
         {
             Logger.VideoLog.LogCall(this);
 
+            IMFSinkWriter writerToFinalize = null;
             try
             {
                 HResult hr;
@@ -708,7 +747,6 @@ namespace WindowsMediaPlatform.MediaFoundation
                     MFError.ThrowExceptionForHR(hr);
                 }
 
-                IMFSinkWriter writerToFinalize;
                 lock (writerLocker)
                 {
                     writerToFinalize = writer;
@@ -719,7 +757,6 @@ namespace WindowsMediaPlatform.MediaFoundation
                 {
                     hr = writerToFinalize.Finalize_();
                     MFError.ThrowExceptionForHR(hr);
-                    MFHelper.SafeRelease(writerToFinalize);
                 }
 
                 encoder?.Dispose();
@@ -731,6 +768,8 @@ namespace WindowsMediaPlatform.MediaFoundation
             }
             finally
             {
+                // Whether or not that worked: it has the file open.
+                MFHelper.SafeRelease(writerToFinalize);
                 MFHelper.SafeRelease(writer);
                 writer = null;
                 flushing = false;
@@ -746,6 +785,7 @@ namespace WindowsMediaPlatform.MediaFoundation
 
             Filename = filename + "." + FileFormat.ToString().ToLower();
             hasBegun = false;
+            failedWrites = 0;
 
             if (Recording)
                 StopRecording();

@@ -292,6 +292,10 @@ namespace RaceLib
 
         private AutoResetEvent preRaceStartMutex;
 
+        // Stop was pressed while a race is being started. See CallOffRaceStart.
+        private volatile bool raceStartCalledOff;
+        public bool RaceStartCalledOff { get { return raceStartCalledOff; } }
+
         public RaceManager(EventManager eventManager)
         {
             preRaceStartMutex = new AutoResetEvent(false);
@@ -633,8 +637,17 @@ namespace RaceLib
             return maxRound + 1;
         }
 
+        // Stops a race that's being started from going any further. Starting and stopping are done in turn on one thread,
+        // which is held up waiting for the start tone, so CancelRaceStart alone wasn't got to until the race had begun:
+        // the tone sounded, and the race was ended straight after. CancelRaceStart still has to follow, to tidy up.
+        public void CallOffRaceStart()
+        {
+            raceStartCalledOff = true;
+        }
+
         public bool PreRaceStart()
         {
+            raceStartCalledOff = false;
             PreRaceStartDelay = true;
 
             OnRacePreStart?.Invoke(CurrentRace);
@@ -658,6 +671,9 @@ namespace RaceLib
         {
             if (!preRaceStartMutex.WaitOne(1000))
                 return false;
+
+            if (raceStartCalledOff)
+                return true;
 
             PreRaceStartDelay = false;
             StaggeredStart = true;
@@ -723,7 +739,15 @@ namespace RaceLib
             int orderIndex = 0;
             foreach (PilotChannel pc in pilotChannels)
             {
-                Thread.Sleep(delay);
+                DateTime next = DateTime.Now + delay;
+                while (!raceStartCalledOff && DateTime.Now < next)
+                {
+                    Thread.Sleep(1);
+                }
+
+                if (raceStartCalledOff)
+                    break;
+
                 OnPilotStartStaggered?.Invoke(currentRace, pc, orderIndex, totalPilots, delay);
                 onStart(pc);
                 orderIndex++;
@@ -737,6 +761,11 @@ namespace RaceLib
         {
             if (!preRaceStartMutex.WaitOne(1000))
                 return false;
+
+            // Cancelling cuts the start announcement short, which leads here too. The timing systems used to be set going
+            // again, and left running.
+            if (raceStartCalledOff || !PreRaceStartDelay)
+                return true;
 
             if (minDelay < TimeSpan.FromSeconds(1))
                 minDelay = TimeSpan.FromSeconds(1);
@@ -775,15 +804,18 @@ namespace RaceLib
                 }
             }
 
+            if (raceStartCalledOff)
+                return true;
+
             OnRaceStartScheduled?.Invoke(currentRace, startTime);
 
-            while (PreRaceStartDelay && DateTime.Now < startTime)
+            while (PreRaceStartDelay && !raceStartCalledOff && DateTime.Now < startTime)
             {
                 Thread.Sleep(1);
             }
 
             // If we've cancelled, race delay will be false.
-            if (PreRaceStartDelay)
+            if (PreRaceStartDelay && !raceStartCalledOff)
             {
                 Logger.RaceLog.LogCall(this, CurrentRace, "Requested wait", randomTime, "Actual wait", DateTime.Now - now);
                 CommitRaceStart(currentRace, startTime);

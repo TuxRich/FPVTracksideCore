@@ -9,8 +9,10 @@ using Microsoft.Xna.Framework.Input;
 using RaceLib;
 using Sound;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Tools;
 using UI.Nodes;
 using UI.Video;
@@ -358,10 +360,13 @@ namespace UI
 
             MenuButton.Restart += (e) =>
             {
-                if (LayerStack.Game is UI.BaseGame)
+                ConfirmLeaveRace("Reload the event", () =>
                 {
-                    ((UI.BaseGame)LayerStack.Game).Restart(e);
-                }
+                    if (LayerStack.Game is UI.BaseGame)
+                    {
+                        ((UI.BaseGame)LayerStack.Game).Restart(e);
+                    }
+                });
             };
 
             MenuButton.OBSRemoteConfigSaved += ReloadOBSRemoteControl;
@@ -414,6 +419,10 @@ namespace UI
             }
 
             EventManager.RaceManager.OnRaceEnd += ClearVelocidroneGateDisplays;
+
+            videoManager.OnRecordingProblem += PopupOutsideRace;
+            EventManager.RaceManager.OnRaceEnd += (r) => PopupMessagesAfterRace();
+            EventManager.RaceManager.OnRaceCancelled += (r, failure) => PopupMessagesAfterRace();
             EventManager.RaceManager.OnRaceChanged += (r) => ClearVelocidroneGateDisplays(r);
 
             RequestRedraw();
@@ -635,8 +644,15 @@ namespace UI
             NextRace(true);
         }
 
+        public bool IsDisposed { get; private set; }
+
         public override void Dispose()
         {
+            IsDisposed = true;
+
+            // Not for a race to start with the event closing.
+            EventManager.RaceManager.CallOffRaceStart();
+
             EventManager.MultiPC.OnMessage -= MultiPC_OnMessage;
 
             SoundManager.Dispose();
@@ -657,6 +673,9 @@ namespace UI
             base.Dispose();
         }
 
+        // Set if the app was started again to go back to this event, as the graphics driver had stopped.
+        public ReopenInfo Reopened { get; set; }
+
         public void FinalSetup()
         {
             bool recoveredRace = false;
@@ -665,10 +684,48 @@ namespace UI
             // On a review PC a running race is being run by another PC.
             if (toRecover != null && EventManager.RaceManager.TimingSystemManager.TimingSystemCount > 0 && !EventManager.MultiPC.IsReviewPC)
             {
-                Popuper.PopupConfirmation("Recover race?", () =>
+                if (Reopened != null && Reopened.Race == toRecover.ID)
                 {
-                    recoveredRace = RecoverRace(toRecover);
-                });
+                    // It's still being flown, so without asking.
+                    Task.Run(() => RecoverRaceAfterReopening(toRecover));
+                }
+                else
+                {
+                    Popuper.PopupConfirmation("Recover race?", () =>
+                    {
+                        recoveredRace = RecoverRace(toRecover, true);
+                    });
+                }
+            }
+
+            // It's still being flown. Not PopupOutsideRace for what there is to say, as the race hasn't been resumed yet.
+            bool resuming = Reopened != null && toRecover != null && Reopened.Race == toRecover.ID;
+
+            if (Reopened != null)
+            {
+                string message = "The graphics driver stopped at " + Reopened.Stopped.ToString("HH:mm:ss") + ", so the app was started again.";
+                if (Reopened.Race != Guid.Empty)
+                {
+                    message += "\nLaps finished between then and about " + DateTime.Now.ToString("HH:mm:ss") + " weren't timed and need adding by hand.";
+                    if (videoManager.VideoConfigs.Any(vc => vc.RecordVideoForReplays))
+                    {
+                        message += " The video from before is kept in the race's folder, but isn't shown in the replay.";
+                    }
+                }
+
+                if (resuming)
+                {
+                    messagesAfterRace.Add(message);
+                }
+                else
+                {
+                    Popuper.PopupCombinedMessage(message);
+                }
+            }
+
+            if (!resuming)
+            {
+                WarnRecordingTime();
             }
 
             if (!recoveredRace)
@@ -699,9 +756,136 @@ namespace UI
             EventManager.RaceManager.NextRace(unfinishedOnly);
         }
 
-        private bool RecoverRace(Race toRecover)
+        // Waits for the timing system, which takes a few seconds to connect after the app starts.
+        private void RecoverRaceAfterReopening(Race toRecover)
+        {
+            try
+            {
+                DateTime timeout = DateTime.Now + TimeSpan.FromSeconds(60);
+                while (!EventManager.RaceManager.TimingSystemManager.PrimeSystems.All(t => t.Connected) && DateTime.Now < timeout)
+                {
+                    if (IsDisposed)
+                        return;
+                    Thread.Sleep(200);
+                }
+
+                PlatformTools.Invoke(() =>
+                {
+                    if (IsDisposed || EventManager.RaceManager.RaceRunning)
+                        return;
+
+                    Logger.RaceLog.Log(this, "Resuming the race that was running when the graphics driver stopped", toRecover);
+                    if (!RecoverRace(toRecover, true))
+                    {
+                        Popuper.PopupConfirmation("The timing system isn't ready to carry on with the race.\nRecover race?", () =>
+                        {
+                            RecoverRace(toRecover, true);
+                        });
+                    }
+                });
+            }
+            catch (Exception e)
+            {
+                Logger.RaceLog.LogException(this, e);
+            }
+        }
+
+        // A race is recorded from when it's started, so one carried on with after the app was closed part way through wasn't
+        // recorded any further.
+        private void CarryOnRecording(Race race)
+        {
+            Task.Run(() =>
+            {
+                // Pilots' cameras are only recorded once they're on the screen.
+                Thread.Sleep(3000);
+
+                if (!IsDisposed && race == EventManager.RaceManager.CurrentRace && race.Running)
+                {
+                    videoManager.StartRecording(race, true);
+                }
+            });
+        }
+
+        // The graphics driver has stopped, and the app is about to be ended and started again: finishes the recordings.
+        // Returns the race that's running, if one is, which is left running.
+        public Guid PrepareToReopen()
+        {
+            EventManager.RaceManager.CallOffRaceStart();
+
+            videoManager.FinishRecordings(TimeSpan.FromSeconds(10));
+
+            Race race = EventManager.RaceManager.CurrentRace;
+            return race != null && race.Running ? race.ID : Guid.Empty;
+        }
+
+        // How little time left to record in to warn about, each once.
+        private static readonly TimeSpan[] recordingTimeWarnings = new TimeSpan[] { TimeSpan.FromHours(3), TimeSpan.FromHours(1), TimeSpan.FromMinutes(20) };
+        private TimeSpan recordingTimeWarned = TimeSpan.MaxValue;
+
+        private void WarnRecordingTime()
+        {
+            // It doesn't record.
+            if (EventManager.MultiPC.IsReviewPC)
+                return;
+
+            TimeSpan? left = videoManager.GetRecordingTimeLeft();
+            if (left == null)
+                return;
+
+            TimeSpan warning = recordingTimeWarnings.Where(t => left < t).DefaultIfEmpty(TimeSpan.MaxValue).Min();
+            if (warning >= recordingTimeWarned)
+                return;
+
+            recordingTimeWarned = warning;
+
+            string time = left < TimeSpan.FromMinutes(100) ? (int)left.Value.TotalMinutes + " minutes" : left.Value.TotalHours.ToString("0.0") + " hours";
+            Popuper.PopupCombinedMessage("There's only room on the disk for about " + time + " more video. Recording stops when it's almost full.");
+        }
+
+        private readonly List<string> messagesAfterRace = new List<string>();
+
+        // A popup takes over the mouse and the keyboard, stopping the race included, so one that comes up during a race is
+        // left until it's over.
+        public void PopupOutsideRace(string message)
+        {
+            PlatformTools.Invoke(() =>
+            {
+                if (EventManager.RaceManager.RaceRunning || EventManager.RaceManager.PreRaceStartDelay)
+                {
+                    messagesAfterRace.Add(message);
+                }
+                else
+                {
+                    Popuper.PopupCombinedMessage(message);
+                }
+            });
+        }
+
+        private void PopupMessagesAfterRace()
+        {
+            PlatformTools.Invoke(() =>
+            {
+                if (IsDisposed)
+                    return;
+
+                foreach (string message in messagesAfterRace.Distinct())
+                {
+                    Popuper.PopupCombinedMessage(message);
+                }
+                messagesAfterRace.Clear();
+
+                WarnRecordingTime();
+            });
+        }
+
+        private bool RecoverRace(Race toRecover, bool record = false)
         {
             bool recoveredRace = EventManager.RaceManager.ResumeRace(toRecover);
+            if (recoveredRace && record)
+            {
+                CarryOnRecording(toRecover);
+            }
+
             if (recoveredRace && ApplicationProfileSettings.Instance.AutoHideShowPilotList)
             {
                 ShowPilotList(false);
@@ -711,9 +895,8 @@ namespace UI
                 sceneManagerNode.Snap();
                 RequestLayout();
                 ControlButtons.UpdateControlButtons();
-                return true;
             }
-            return false;
+            return recoveredRace;
         }
 
         public virtual void LoadVideo()
@@ -828,9 +1011,25 @@ namespace UI
 
         protected virtual void BackToEventSelector()
         {
-            if (LayerStack.Game is UI.BaseGame)
+            ConfirmLeaveRace("Go back to the event selection", () =>
             {
-                ((UI.BaseGame)LayerStack.Game).Restart(null);
+                if (LayerStack.Game is UI.BaseGame)
+                {
+                    ((UI.BaseGame)LayerStack.Game).Restart(null);
+                }
+            });
+        }
+
+        // Closing the event stops the timing and the recording, so not in the middle of a race without asking.
+        private void ConfirmLeaveRace(string question, Action leave)
+        {
+            if (EventManager.RaceManager.RaceRunning || EventManager.RaceManager.PreRaceStartDelay)
+            {
+                Popuper.PopupConfirmation("A race is running. Its timing and recording will stop. " + question + " anyway?", leave);
+            }
+            else
+            {
+                leave();
             }
         }
 
@@ -1069,9 +1268,19 @@ namespace UI
 
                 workQueueStartStopRace.Enqueue(() =>
                 {
-                    if (!wait.WaitOne(TimeSpan.FromSeconds(20)))
+                    DateTime timeout = DateTime.Now + TimeSpan.FromSeconds(20);
+                    while (!wait.WaitOne(50))
                     {
-                        EventManager.RaceManager.CancelRaceStart(true);
+                        // Stopped during the announcement. StopRace has queued the tidying up behind this.
+                        if (EventManager.RaceManager.RaceStartCalledOff)
+                            return;
+
+                        if (DateTime.Now > timeout)
+                        {
+                            EventManager.RaceManager.CancelRaceStart(true);
+                            ControlButtons.UpdateControlButtons();
+                            return;
+                        }
                     }
 
                     if (!EventManager.RaceManager.StartStaggered(staggeredTime, SoundManager.StaggeredPilot))
@@ -1154,6 +1363,10 @@ namespace UI
         public void StopRace()
         {
             workQueueStartStopRace.Clear();
+
+            // The queue is held up by a race that's waiting to start.
+            EventManager.RaceManager.CallOffRaceStart();
+
             workQueueStartStopRace.Enqueue(() =>
             {
                 if (EventManager.RaceManager.PreRaceStartDelay)
@@ -1798,7 +2011,10 @@ namespace UI
             {
                 return true;
             }
-            return false;
+
+            // The events, and so the recordings, may be on another disk.
+            long? eventsSpace = videoManager.GetFreeSpace();
+            return eventsSpace != null && eventsSpace < lowSpace;
         }
     }
 }

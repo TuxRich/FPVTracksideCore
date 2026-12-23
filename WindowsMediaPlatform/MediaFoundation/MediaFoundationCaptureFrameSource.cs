@@ -166,7 +166,7 @@ namespace WindowsMediaPlatform.MediaFoundation
         {
             HResult hr = base.ProcessRaw(sample);
             if (MFHelper.Succeeded(hr) && passthroughCompressed)
-                recorder.WriteSample(sample);
+                WriteSample(sample);
             return hr;
         }
 
@@ -174,8 +174,19 @@ namespace WindowsMediaPlatform.MediaFoundation
         {
             HResult hr = base.ProcessUncompressed(sample);
             if (MFHelper.Succeeded(hr) && !passthroughCompressed)
-                recorder.WriteSample(sample);
+                WriteSample(sample);
             return hr;
+        }
+
+        private void WriteSample(IMFSample sample)
+        {
+            recorder.WriteSample(sample);
+
+            // The recorder ends a recording it can't write to. VideoManager then begins another.
+            if (Recording && !recorder.Recording)
+            {
+                Recording = false;
+            }
         }
 
         protected override void ProcessImage()

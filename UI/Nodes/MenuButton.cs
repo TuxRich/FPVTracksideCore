@@ -103,6 +103,15 @@ namespace UI.Nodes
             }
         }
 
+        // Or about to: the countdown is no time for these either.
+        private bool IsRunningRace
+        {
+            get
+            {
+                return hasEvent && (eventManager.RaceManager.RaceRunning || eventManager.RaceManager.PreRaceStartDelay);
+            }
+        }
+
         private void SettingsButton_OnClick(Composition.Input.MouseInputEvent mouseInputEvent)
         {
             bool isEmpty = true;
@@ -116,7 +125,7 @@ namespace UI.Nodes
             if (hasEvent)
             {
                 isEmpty = eventManager.RaceManager.PilotCount == 0;
-                isNotRunningRace = !eventManager.RaceManager.RaceRunning;
+                isNotRunningRace = !IsRunningRace;
             }
 
             MouseMenu root = new MouseMenu(this);
@@ -243,7 +252,7 @@ namespace UI.Nodes
             root.AddItem("Channel Settings", () =>
             {
                 ShowChannelSettings();
-            });
+            }, isNotRunningRace);
 
             root.AddItem("Export Column Settings", () =>
             {
@@ -265,7 +274,7 @@ namespace UI.Nodes
             root.AddItem("Keyboard Shortcuts", () =>
             {
                 ShowKeyboardShortcuts();
-            });
+            }, isNotRunningRace);
 
 
             root.AddItem("OBS Remote Control Settings", () =>
@@ -302,7 +311,7 @@ namespace UI.Nodes
                 root.AddItem("Video Input Settings", () =>
                 {
                     ShowVideoSettings();
-                });
+                }, isNotRunningRace);
             }
             
             if (hasEvent)
@@ -447,6 +456,10 @@ namespace UI.Nodes
 
         public void ShowVideoSettings()
         {
+            // It stops the cameras, and so the recording. The race may have started with the menu already open.
+            if (IsRunningRace)
+                return;
+
             LoadingLayer ll = GetLayer<LoadingLayer>();
             if (ll == null)
                 return;

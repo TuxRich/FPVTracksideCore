@@ -52,6 +52,23 @@ namespace Composition
 
         public abstract void OpenFileManager(string directory);
 
+        // Null if it can't be told on this platform.
+        public virtual IGraphicsDeviceWatch WatchGraphicsDevice(Microsoft.Xna.Framework.Graphics.GraphicsDevice graphicsDevice)
+        {
+            return null;
+        }
+
+        // Starts another copy of the app. False if it can't be.
+        public virtual bool StartAgain(string[] arguments)
+        {
+            return false;
+        }
+
+        // A message from the system rather than drawn by the app, for when that no longer works. Waits for it to be closed.
+        public virtual void ShowSystemMessage(string message)
+        {
+        }
+
         public PlatformFeature[] Features { get; protected set; }
         public abstract string InstallerExtension { get; }
 
@@ -80,6 +97,12 @@ namespace Composition
         {
             Features = Features.Append(feature).ToArray();
         }
+    }
+
+    public interface IGraphicsDeviceWatch : IDisposable
+    {
+        // Why the graphics device no longer works, or null if it does. Can be called from any thread.
+        string GetProblem();
     }
 
     public class LoginDetails

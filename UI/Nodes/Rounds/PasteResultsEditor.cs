@@ -36,7 +36,7 @@ namespace UI.Nodes.Rounds
 
         private Func<StandingsRow, Pilot> findPilot;
 
-        public PasteResultsOptions(StandingsResult pasted, string stageName, PastedResultsSettings settings, Func<StandingsRow, Pilot> findPilot)
+        public PasteResultsOptions(StandingsResult pasted, string stageName, PastedResultsSettings settings, bool addMissingPilots, Func<StandingsRow, Pilot> findPilot)
         {
             Pasted = pasted;
             StageName = stageName;
@@ -51,7 +51,7 @@ namespace UI.Nodes.Rounds
                 ToPosition = Math.Min(settings.ToPosition, pasted.Rows.Length);
             }
 
-            AddMissingPilots = false;
+            AddMissingPilots = addMissingPilots;
         }
 
         public PastedResultsSettings GetSettings()

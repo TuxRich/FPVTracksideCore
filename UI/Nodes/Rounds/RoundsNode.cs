@@ -587,7 +587,10 @@ namespace UI.Nodes.Rounds
 
         private void ShowPasteResultsEditor(Round callingRound, StandingsResult pasted, string stageName, PastedResultsSettings settings)
         {
-            PasteResultsOptions options = new PasteResultsOptions(pasted, stageName, settings, RoundManager.FindPastedResultPilot);
+            // Without any pilots in the event there'd be nobody to list, so start with adding them ticked.
+            bool addMissingPilots = !EventManager.Event.Pilots.Any();
+
+            PasteResultsOptions options = new PasteResultsOptions(pasted, stageName, settings, addMissingPilots, RoundManager.FindPastedResultPilot);
 
             PasteResultsEditor editor = new PasteResultsEditor(options);
             editor.OnOK += (e) =>

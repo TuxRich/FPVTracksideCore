@@ -22,6 +22,7 @@ namespace Composition.Layers
         public Node Root { get; private set; }
 
         private Node focusNode;
+        private bool focusTaken;
         public Node FocusedNode
         {
             get
@@ -32,6 +33,7 @@ namespace Composition.Layers
             {
                 Node old = focusNode;
                 focusNode = value;
+                focusTaken = true;
 
                 if (old != null)
                     old.FocusChanged(false);
@@ -170,7 +172,18 @@ namespace Composition.Layers
 
         public override bool OnMouseInput(MouseInputEvent inputEvent)
         {
-            if (Root.OnMouseInput(inputEvent))
+            Node focused = FocusedNode;
+            focusTaken = false;
+
+            bool handled = Root.OnMouseInput(inputEvent);
+
+            // Somewhere else was clicked, and nothing there took the keyboard.
+            if (inputEvent.ButtonState == ButtonStates.Pressed && focused != null && !focusTaken && focused.LosesFocusToClicks)
+            {
+                FocusedNode = null;
+            }
+
+            if (handled)
             {
                 return true;
             }

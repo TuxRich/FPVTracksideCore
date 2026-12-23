@@ -8,6 +8,7 @@ using Composition.Input;
 using Composition.Layers;
 using Composition.Nodes;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using RaceLib;
 using Tools;
 
@@ -354,6 +355,8 @@ namespace UI.Nodes.Rounds
         }
     }
 
+    // The other text boxes are in popups. This one's in the main window, where keys start races, so it only has the
+    // keyboard while a number's being typed in it. It used to keep it, and Space and the rest went nowhere.
     public class ResultNode : TextEditNode
     {
         public Result Result { get; private set; }
@@ -362,36 +365,121 @@ namespace UI.Nodes.Rounds
 
         private int original;
 
+        public override bool LosesFocusToClicks { get { return true; } }
+
+        private string PointsText { get { return Result == null || Result.Points == 0 ? "-" : Result.Points.ToString(); } }
+
+        // Not once the table's been redone without it, or another tab's been opened.
+        private bool IsOnScreen
+        {
+            get
+            {
+                Node child = this;
+                foreach (Node parent in ParentChain)
+                {
+                    if (!parent.Visible || (parent is MultiNode multiNode && multiNode.Showing != child))
+                        return false;
+                    child = parent;
+                }
+                return !Disposed;
+            }
+        }
+
         public ResultNode(Result result)
             : base("", Theme.Current.Rounds.Text.XNA)
         {
             Alignment = RectangleAlignment.CenterRight;
             Result = result;
 
-            if (result == null)
-            {
-                original = 0;
-                Text = "-";
-                CanEdit = false;
-            }
-            else if (Result.Points == 0)
-            {
-                original = 0;
-                Text = "-";
-            }
-            else
-            {
-                original = result.Points;
-                Text = Result.Points.ToString();
-            }
+            original = result == null ? 0 : result.Points;
+            CanEdit = result != null;
+            Text = PointsText;
 
             TextChanged += ResultNode_TextChanged;
 
             LostFocus += ResultNode_LostFocus;
         }
 
+        public override bool OnMouseInput(MouseInputEvent mouseInputEvent)
+        {
+            bool had = HasFocus;
+            bool handled = base.OnMouseInput(mouseInputEvent);
+
+            // The - shown for no points isn't a minus sign. 5 typed after it was taken for -5.
+            if (HasFocus && !had && Result.Points == 0)
+            {
+                Text = "";
+                cursorIndex = 0;
+            }
+            return handled;
+        }
+
+        public override bool OnKeyboardInput(KeyboardInputEvent inputEvent)
+        {
+            if (inputEvent.ButtonState != ButtonStates.Released)
+            {
+                switch (inputEvent.Key)
+                {
+                    // On the way to a shortcut, or a paste.
+                    case Keys.LeftControl:
+                    case Keys.RightControl:
+                    case Keys.LeftShift:
+                    case Keys.RightShift:
+                    case Keys.LeftAlt:
+                    case Keys.RightAlt:
+                        return false;
+                }
+
+                if (!IsOnScreen || !IsEditing(inputEvent))
+                {
+                    HasFocus = false;
+                    return false;
+                }
+            }
+            return base.OnKeyboardInput(inputEvent);
+        }
+
+        // Up and Down aren't. They changed the points of whichever box had been clicked last.
+        private static bool IsEditing(KeyboardInputEvent inputEvent)
+        {
+            Keys key = inputEvent.Key;
+            if (inputEvent.Ctrl || inputEvent.Alt)
+                return key == Keys.V && inputEvent.Ctrl;
+
+            switch (key)
+            {
+                case Keys.OemMinus:
+                case Keys.Subtract:
+                case Keys.Back:
+                case Keys.Delete:
+                case Keys.Left:
+                case Keys.Right:
+                case Keys.Home:
+                case Keys.End:
+                case Keys.Enter:
+                case Keys.Tab:
+                    return true;
+            }
+
+            // With shift the numbers are shortcuts too.
+            return !inputEvent.Shift && ((key >= Keys.D0 && key <= Keys.D9) || (key >= Keys.NumPad0 && key <= Keys.NumPad9));
+        }
+
+        public override bool OnTextInput(TextInputEventArgs inputEvent)
+        {
+            char c = inputEvent.Character;
+            if (!IsOnScreen || !(char.IsAsciiDigit(c) || c == '-'))
+                return false;
+
+            return base.OnTextInput(inputEvent);
+        }
+
         private void ResultNode_LostFocus(string obj)
         {
+            // Left empty, or with something that isn't a number, the points are as they were.
+            if (!Disposed)
+                Text = PointsText;
+
             if (Result.Points != original)
             {
                 ResultEdited?.Invoke(Result);

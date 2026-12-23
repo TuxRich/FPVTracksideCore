@@ -128,6 +128,9 @@ namespace Composition.Nodes
                 }
             }
         }
+        // Whether clicking somewhere else takes the keyboard away from it
+        public virtual bool LosesFocusToClicks { get { return false; } }
+
         public event Action<bool> OnFocusChanged;
         public void FocusChanged(bool focused) { OnFocusChanged?.Invoke(focused); }
 

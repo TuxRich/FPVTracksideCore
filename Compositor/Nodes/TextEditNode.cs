@@ -20,7 +20,7 @@ namespace Composition.Nodes
 
         private bool showPipe;
 
-        private int cursorIndex;
+        protected int cursorIndex;
 
         public event System.Action OnReturn;
         public event System.Action OnTab;

@@ -293,9 +293,13 @@ namespace WindowsMediaPlatform.MediaFoundation
             {
                 foreach (MFTOutputDataBuffer buffer in sampleBuffer.outputDataBuffer)
                 {
-                    if (buffer.pEvents != null)
+                    SafeRelease(buffer.pEvents);
+
+                    // CreateSampleBuffer took a reference of its own for this. It was only released along with events,
+                    // which there hardly ever are, so every picture decoded from a camera that sends H.264 stayed in
+                    // memory: about 1 GB a second at 1080p60.
+                    if (buffer.pSample != IntPtr.Zero)
                     {
-                        SafeRelease(buffer.pEvents);
                         Marshal.Release(buffer.pSample);
                     }
                 }

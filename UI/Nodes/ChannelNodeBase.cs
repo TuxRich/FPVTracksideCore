@@ -711,7 +711,8 @@ namespace UI.Nodes
                         raceSummary1.Text += preText + " in " + totalTime.ToStringRaceTime() + " - ";
                     }
 
-                    if (EventManager.Event.PBLaps == 1 || EventManager.Event.Laps == EventManager.Event.PBLaps)
+                    // Without enough laps for a PB there's no time for one to show.
+                    if (EventManager.Event.PBLaps == 1 || EventManager.Event.Laps == EventManager.Event.PBLaps || !pbLaps.Any())
                     {
                         raceSummary1.Text += "Fastest lap " + best.Length.ToStringRaceTime();
                     }

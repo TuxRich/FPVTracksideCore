@@ -45,6 +45,12 @@ namespace Composition
         // The thread drawing the frame in progress, 0 when there's none.
         private int frameThread;
 
+        // For DrawMasked, made when it's first used and kept until this is disposed. The graphics memory they use isn't given
+        // back when they're garbage collected, and a new set for each picture in each frame filled the PC's memory.
+        private AlphaTestEffect maskEffect;
+        private DepthStencilState drawMask;
+        private DepthStencilState drawInsideMask;
+
         public Drawer(GraphicsDevice device)
             :this(device, new TextureCache(device, true))
         {
@@ -103,6 +109,13 @@ namespace Composition
 
             SpriteBatch?.Dispose();
             SpriteBatch = null;
+
+            maskEffect?.Dispose();
+            maskEffect = null;
+            drawMask?.Dispose();
+            drawMask = null;
+            drawInsideMask?.Dispose();
+            drawInsideMask = null;
         }
 
         public void QuickDraw(Rectangle dest)
@@ -189,32 +202,35 @@ namespace Composition
             SpriteBatch.End();
 
             GraphicsDevice.Clear(ClearOptions.Stencil, Color.Transparent, 0, 0);
-            Matrix m = Matrix.CreateOrthographicOffCenter(0, GraphicsDevice.PresentationParameters.BackBufferWidth, GraphicsDevice.PresentationParameters.BackBufferHeight, 0, 0, 1);
-            AlphaTestEffect a1 = new AlphaTestEffect(GraphicsDevice)
+            if (maskEffect == null)
             {
-                Projection = m
-            };
-            DepthStencilState s1 = new DepthStencilState
-            {
-                StencilEnable = true,
-                StencilFunction = CompareFunction.Always,
-                StencilPass = StencilOperation.Replace,
-                ReferenceStencil = 1,
-                DepthBufferEnable = false,
-            };
-            DepthStencilState s2 = new DepthStencilState
-            {
-                StencilEnable = true,
-                StencilFunction = CompareFunction.LessEqual,
-                StencilPass = StencilOperation.Keep,
-                ReferenceStencil = 1,
-                DepthBufferEnable = false,
-            };
-            SpriteBatch.Begin(SpriteSortMode.Immediate, null, null, s1, null, a1);
+                maskEffect = new AlphaTestEffect(GraphicsDevice);
+                drawMask = new DepthStencilState
+                {
+                    StencilEnable = true,
+                    StencilFunction = CompareFunction.Always,
+                    StencilPass = StencilOperation.Replace,
+                    ReferenceStencil = 1,
+                    DepthBufferEnable = false,
+                };
+                drawInsideMask = new DepthStencilState
+                {
+                    StencilEnable = true,
+                    StencilFunction = CompareFunction.LessEqual,
+                    StencilPass = StencilOperation.Keep,
+                    ReferenceStencil = 1,
+                    DepthBufferEnable = false,
+                };
+            }
+
+            // The window can have been resized.
+            maskEffect.Projection = Matrix.CreateOrthographicOffCenter(0, GraphicsDevice.PresentationParameters.BackBufferWidth, GraphicsDevice.PresentationParameters.BackBufferHeight, 0, 0, 1);
+
+            SpriteBatch.Begin(SpriteSortMode.Immediate, null, null, drawMask, null, maskEffect);
             SpriteBatch.Draw(mask, dest, maskSrc, tint); 
             SpriteBatch.End();
 
-            SpriteBatch.Begin(SpriteSortMode.Immediate, null, null, s2, null, a1);
+            SpriteBatch.Begin(SpriteSortMode.Immediate, null, null, drawInsideMask, null, maskEffect);
             SpriteBatch.Draw(texture, dest, src, tint);
             SpriteBatch.End();
 

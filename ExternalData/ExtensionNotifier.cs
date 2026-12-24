@@ -8,6 +8,7 @@ using System.IO.Ports;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -30,6 +31,9 @@ namespace ExternalData
         private const int SerialWriteTimeoutMs = 100;
         private const int HelloIntervalMs = 2000;
         private const int RecentDetectionIdsCap = 1024;
+
+        // How old a message can get while nothing's there to answer, before it's not sent at all.
+        private const int UnansweredMaxAgeMs = 3000;
 
         private readonly EventManager eventManager;
         private readonly string url;
@@ -56,6 +60,13 @@ namespace ExternalData
         private volatile bool helloAcknowledged;
         private volatile bool helloLogged;
         private volatile bool disposed;
+
+        // No connection could be made, so there's nothing there. An answer that's slow to come doesn't set it.
+        private volatile bool unreachable;
+
+        // Only used by the HTTP queue's thread.
+        private bool unreachableLogged;
+        private int notSent;
 
         private Type lastHttpExceptionType;
         private Type lastSerialExceptionType;
@@ -99,7 +110,8 @@ namespace ExternalData
                     PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
                     PooledConnectionLifetime = TimeSpan.FromMinutes(30),
                     UseProxy = false,
-                    AllowAutoRedirect = false
+                    AllowAutoRedirect = false,
+                    ConnectCallback = Connect
                 };
                 httpClient = new HttpClient(handler, disposeHandler: true)
                 {
@@ -139,6 +151,27 @@ namespace ExternalData
             SubscribeResultManager();
 
             StartHelloHeartbeat();
+        }
+
+        // What HttpClient does itself, but keeping track of whether there's anything there.
+        private async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+        {
+            // Until it's connected, as a message can give up waiting before this does.
+            unreachable = true;
+
+            Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(context.DnsEndPoint, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+
+            unreachable = false;
+            return new NetworkStream(socket, ownsSocket: true);
         }
 
         private void SubscribeRaceManager()
@@ -1169,8 +1202,18 @@ namespace ExternalData
                 return;
             }
 
+            long made = Environment.TickCount64;
             httpQueue.Enqueue(() =>
             {
+                // With nothing there each message takes HttpTimeoutMs to fail, and the ones behind it wait. Once something
+                // was, it got them long after they'd happened.
+                if (unreachable && Environment.TickCount64 - made > UnansweredMaxAgeMs)
+                {
+                    notSent++;
+                    Interlocked.Decrement(ref httpQueueSize);
+                    return;
+                }
+
                 bool ok = false;
                 int status = -1;
                 System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1186,6 +1229,16 @@ namespace ExternalData
                         ok = resp.IsSuccessStatusCode;
                     }
                 }
+                catch (Exception) when (unreachable)
+                {
+                    // Not an error: the extension just isn't running. Logged once, not for every message.
+                    notSent++;
+                    if (!unreachableLogged)
+                    {
+                        unreachableLogged = true;
+                        Logger.HTTP.Log(this, "Nothing's answering at " + url + ". Until it does, messages more than " + (UnansweredMaxAgeMs / 1000) + " s old aren't sent");
+                    }
+                }
                 catch (Exception e)
                 {
                     Logger.HTTP.Log(this, "ExtSeq http-fail seq=" + traceSeq + " type=" + traceType + " elapsedMs=" + sw.ElapsedMilliseconds + " ex=" + e.GetType().Name + ":" + e.Message);
@@ -1198,6 +1251,13 @@ namespace ExternalData
                 finally
                 {
                     Interlocked.Decrement(ref httpQueueSize);
+                }
+
+                if (status > 0 && unreachableLogged)
+                {
+                    Logger.HTTP.Log(this, "There's an answer from " + url + ". " + notSent + " messages weren't sent");
+                    unreachableLogged = false;
+                    notSent = 0;
                 }
 
                 if (ok)

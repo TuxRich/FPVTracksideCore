@@ -139,14 +139,13 @@ namespace RaceLib
             {
                 if (eventManager.RaceManager.TimesUp && currentRace.Type == EventTypes.AggregateLaps)
                 {
-                    IEnumerable<Lap> lastLap = currentRace.GetValidLaps(this, false).Where(l => l.EndRaceTime > eventManager.Event.RaceLength);
+                    IEnumerable<Lap> lastLap = currentRace.GetValidLaps(this, false).Where(l => currentRace.GetElapsedTime(l.End) > eventManager.Event.RaceLength);
                     return lastLap.Any();
                 }
 
                 if (eventManager.RaceManager.TimesUp && currentRace.Type == EventTypes.TimeTrial)
                 {
-                    DateTime timeEnd = currentRace.Start + eventManager.Event.RaceLength;
-                    if (currentRace.GetValidLaps(this, true).Any(l => l.Detection.Time > timeEnd))
+                    if (currentRace.GetValidLaps(this, true).Any(l => currentRace.GetElapsedTime(l.Detection.Time) > eventManager.Event.RaceLength))
                     {
                         return true;
                     }

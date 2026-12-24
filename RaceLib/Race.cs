@@ -40,6 +40,9 @@ namespace RaceLib
         [Category("Times")]
         public TimeSpan TotalPausedTime { get; set; }
 
+        // When each pause began and how long it was, since the app was started. Only the total's saved.
+        private readonly List<Tuple<DateTime, TimeSpan>> pauses = new List<Tuple<DateTime, TimeSpan>>();
+
         [System.ComponentModel.Browsable(false)]
         public List<RacePilotChannel> PilotChannels { get; set; }
        
@@ -888,6 +891,33 @@ namespace RaceLib
             End = default(DateTime);
 
             db.Update(this);
+        }
+
+        public void AddPause(DateTime from, DateTime to)
+        {
+            lock (pauses)
+            {
+                pauses.Add(new Tuple<DateTime, TimeSpan>(from, to - from));
+                TotalPausedTime += to - from;
+            }
+        }
+
+        // How far into the race that was, by the race clock, which stops while it's paused.
+        public TimeSpan GetElapsedTime(DateTime time)
+        {
+            lock (pauses)
+            {
+                TimeSpan elapsed = time - Start - TotalPausedTime;
+                foreach (Tuple<DateTime, TimeSpan> pause in pauses)
+                {
+                    // Not one that came after it.
+                    if (pause.Item1 >= time)
+                    {
+                        elapsed += pause.Item2;
+                    }
+                }
+                return elapsed;
+            }
         }
 
         public DateTime GetHandicappedStart(Pilot p)

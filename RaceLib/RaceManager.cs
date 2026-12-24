@@ -1621,7 +1621,7 @@ namespace RaceLib
                 {
                     // Get last lap
                     Lap last = race.GetValidLapsLast(detection.Pilot, 1).FirstOrDefault();
-                    if (last != null && last.EndRaceTime > EventManager.Event.RaceLength)
+                    if (last != null && race.GetElapsedTime(last.End) > EventManager.Event.RaceLength)
                     {
                         detection.Valid = false;
                     }
@@ -2155,14 +2155,6 @@ namespace RaceLib
                 return false;
             }
 
-            DateTime startOfPause = GetPauseStart(toResume);
-
-            if (startOfPause != default(DateTime))
-            {
-                TimeSpan pauseTime = DateTime.Now - startOfPause;
-                toResume.TotalPausedTime = pauseTime;
-            }
-
             if (!SetListeningFrequencies(toResume))
                 return false;
 
@@ -2171,11 +2163,18 @@ namespace RaceLib
             if (!StartDetection(ref start))
                 return false;
 
+            // Added to the pauses there have been already. Once it can't fail any more, as it can be tried again, and before
+            // the race is running, so the clock never shows the time it was paused for.
+            DateTime startOfPause = GetPauseStart(toResume);
+            if (startOfPause != default(DateTime))
+            {
+                toResume.AddPause(startOfPause, DateTime.Now);
+            }
+
             if (toResume.Ended)
             {
                 toResume.End = default(DateTime);
             }
-
 
             OnRaceResumed?.Invoke(toResume);
 

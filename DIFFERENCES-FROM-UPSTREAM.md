@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.1003-BIRD**, code as at commit `c548193e`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.1008-BIRD**, code as at commit `efe60479`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -73,6 +73,8 @@ This branch (`server-client`, **2.79.1.1003-BIRD**, code as at commit `c548193e`
 - The striped row backgrounds of the results tables (Lap Records, Lap Count, Points, Final Results) scroll with their rows. They stayed still while the rows scrolled over them.
 - *Cancel* in an editor (pilots, points, event and sound settings, etc.) puts everything back. It kept what had just been typed if the box still had the keyboard, and if an item was changed, another looked at, and the first changed again, it only went back to the first change.
 - *Choose* for a sound's file: cancelling the Windows dialog leaves the file as it was, where it took it away, so a beep was spoken as "BEEP". The file chosen is shown in the box, and isn't replaced by the old one on *Ok*. A sound whose file is missing goes back to its usual file and keeps its volume, words and other settings, which were all reset the next time an event was opened. So were those of a sound whose file box had been clicked in or emptied.
+- Messages to an extension (*Notifier* set to *Extension Mode*) that are more than 3 s old aren't sent while nothing's answering. Each took 1.5 s to fail and the rest waited behind it, so an extension started during a race got them late: by up to 18 s on 19 December here, and 5 minutes on 20 November. One that's running but slow to answer still gets them all. It's logged once that nothing's answering, not for every message.
+- Two things that never worked aren't offered: the four *Global / Unfocused* keyboard shortcuts, which nothing listens for, and the *7 man* and *8 man double elim 3 up* spreadsheet formats, which were listed with "0 pilots". Any other spreadsheet in the formats folder without an *FPVTrackside* tab is left out too.
 - The loading screen can't be left up, blocking clicks, by a job that finished as it was being added.
 - Loading the video devices can't hang the app when one of them can't be opened, and one failed job on the video worker thread no longer blocks or repeats the others.
 - A profile whose event folder can't be reached (e.g. a review profile pointing at a share that's offline) no longer closes the app: the default profile is loaded instead, with a message saying why. Errors on the window's message loop are logged rather than lost.
@@ -81,7 +83,9 @@ This branch (`server-client`, **2.79.1.1003-BIRD**, code as at commit `c548193e`
   - speech recovers after audio device errors;
   - the web server stays up when its port is taken;
   - uncaught errors are written to `Crash.log`;
-  - repeated errors are logged once a minute, with a count.
+  - repeated errors are logged once a minute, with a count;
+  - memory use is logged every two minutes: the app's, .NET's part of it, the graphics card's and the PC's;
+  - opening an event no longer logs errors when nothing's wrong, nor a camera that isn't plugged in a line every 4 s.
 - Builds are labelled BIRD (e.g. 2.79.1.925-BIRD), and `Installer\build-msi.ps1` makes an MSI like the official one.
 
 ## Only in upstream

@@ -37,6 +37,9 @@ namespace Sound
 
         private PlatformTools platformTools;
 
+        // How many times it's been told to stop.
+        private volatile int stops;
+
         public string Voice { get; private set; }
 
         public int Volume { get; set; }
@@ -91,6 +94,7 @@ namespace Sound
         public void StopSpeech()
         {
             ttsQueue?.Clear();
+            Interlocked.Increment(ref stops);
 
             // The speaker can be replaced on the speech thread (see ResetSpeaker).
             ISpeaker current = speaker;
@@ -132,29 +136,7 @@ namespace Sound
 
         private void Speak(SpeechRequest request)
         {
-            if (speaker == null)
-            {
-                speaker = platformTools.CreateSpeaker(Voice);
-            }
-
-            ISpeaker current = speaker;
-            if (current == null)
-                return;
-
-            try
-            {
-                current.SetRate(Math.Max(-10, Math.Min(10, request.Rate)));
-
-                float factorVolume = (request.Volume / 100.0f) * (Volume / 100.0f);
-
-                current.SetVolume(Math.Clamp((int)(factorVolume * 100), 0, 100));
-            }
-            catch (Exception ex)
-            {
-                Logger.SoundLog.LogException(this, ex);
-                ResetSpeaker(current);
-                return;
-            }
+            int stopsBefore = stops;
 
             SoundWorkItem[] soundWorkItems = ttsQueue.WorkItems.OfType<SoundWorkItem>().ToArray();
 
@@ -176,26 +158,71 @@ namespace Sound
                         if (!string.IsNullOrEmpty(text))
                         {
                             OnSpeech?.Invoke(displayText);
-                            current.Speak(text);
+
+                            // Said again on a new speaker if it fails. "Arm your quads" was lost to an audio device that had gone
+                            // away, and the race was started without it.
+                            if (!TrySpeak(request, text, stopsBefore) && !TrySpeak(request, text, stopsBefore))
+                            {
+                                request.Parameters.OnFailed?.Invoke();
+                            }
                         }
                     }
-                }
-                catch (OperationCanceledException)
-                {
                 }
                 catch (Exception ex)
                 {
                     Logger.SoundLog.LogException(this, ex);
-                    ResetSpeaker(current);
                 }
                 request.OnFinish?.Invoke();
+            }
+        }
+
+        // False if it failed. Being stopped isn't failing: that mustn't be said again.
+        private bool TrySpeak(SpeechRequest request, string text, int stopsBefore)
+        {
+            ISpeaker current = null;
+            try
+            {
+                if (stops != stopsBefore)
+                    return true;
+
+                if (speaker == null)
+                {
+                    speaker = platformTools.CreateSpeaker(Voice);
+                }
+
+                current = speaker;
+                if (current == null)
+                    return false;
+
+                current.SetRate(Math.Max(-10, Math.Min(10, request.Rate)));
+
+                float factorVolume = (request.Volume / 100.0f) * (Volume / 100.0f);
+
+                current.SetVolume(Math.Clamp((int)(factorVolume * 100), 0, 100));
+
+                // It takes a moment to make one.
+                if (stops != stopsBefore)
+                    return true;
+
+                current.Speak(text);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.SoundLog.LogException(this, ex);
+                ResetSpeaker(current);
+                return stops != stopsBefore;
             }
         }
 
         // A speaker that's failed, e.g. because its audio device went away, keeps failing, so the next speech makes a new one.
         private void ResetSpeaker(ISpeaker failed)
         {
-            if (speaker != failed)
+            if (failed == null || speaker != failed)
                 return;
 
             speaker = null;

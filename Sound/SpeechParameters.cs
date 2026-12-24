@@ -60,6 +60,9 @@ namespace Sound
 
         public bool Forced { get; set; }
 
+        // It couldn't be said, on a new speaker either.
+        public Action OnFailed { get; set; }
+
         public SpeechParameters()
         {
             Priority = 1;

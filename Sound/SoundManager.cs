@@ -116,6 +116,9 @@ namespace Sound
         
         public event Action<string> OnSpeech;
 
+        // The PC's sound isn't working, so a race is being started without anything being said.
+        public event Action OnStartNotAnnounced;
+
         public SoundManager(EventManager eventManager, Profile profile)
         {
             this.eventManager = eventManager;
@@ -874,6 +877,7 @@ namespace Sound
             SpeechParameters sp = new SpeechParameters(SpeechParameters.Types.time, timeSpan.TotalSeconds.ToString());
             sp.Priority = 10000;
             sp.SecondsExpiry = 120;
+            sp.OnFailed = () => { OnStartNotAnnounced?.Invoke(); };
 
             PlaySound(SoundKey.StartRaceIn, onFinishedSpeech, sp);
         }
@@ -1071,6 +1075,7 @@ namespace Sound
             SpeechParameters sp = new SpeechParameters();
             sp.Priority = 1000;
             sp.SecondsExpiry = 120;
+            sp.OnFailed = () => { OnStartNotAnnounced?.Invoke(); };
 
             PlaySound(SoundKey.StaggeredStart, p, sp);
         }

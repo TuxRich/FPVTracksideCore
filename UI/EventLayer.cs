@@ -164,6 +164,13 @@ namespace UI
                 PopupOutsideRace(timingSystem.Name + " dropped out while timing. It was connected again at " + DateTime.Now.ToString("HH:mm:ss") + ", but couldn't be started straight away. Check for missing laps.");
             };
 
+            // Always while a race is being started, so it's left until after.
+            SoundManager.OnStartNotAnnounced += () =>
+            {
+                string message = "The start of the race at " + DateTime.Now.ToString("HH:mm:ss") + " couldn't be announced, as the PC's voice isn't working. Check its sound output.";
+                PlatformTools.Invoke(() => { messagesAfterRace.Add(message); });
+            };
+
             EventManager.RaceManager.TimingSystemManager.RaceStartRequest += () =>
             {
                 PlatformTools.Invoke(() =>

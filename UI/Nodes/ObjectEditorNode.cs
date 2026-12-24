@@ -10,6 +10,7 @@ using RaceLib.Format;
 using Sound;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Data;
 using System.Linq;
 using System.Reflection;
@@ -54,7 +55,10 @@ namespace UI.Nodes
 
         protected override PropertyNode<T> CreatePropertyNode(T obj, PropertyInfo pi)
         {
-            if (typeof(ShortcutKey).IsAssignableFrom(pi.PropertyType))
+            // The base leaves out ones that aren't to be shown.
+            bool hidden = pi.GetCustomAttribute<BrowsableAttribute>()?.Browsable == false;
+
+            if (typeof(ShortcutKey).IsAssignableFrom(pi.PropertyType) && !hidden)
             {
                 return new ShortcutKeyPropertyNode<T>(obj, pi, Theme.Current.Editor.Text.XNA);
             }

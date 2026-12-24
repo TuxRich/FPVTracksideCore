@@ -24,6 +24,9 @@ namespace Spreadsheets
         public int Channels { get; private set; }
         public string Name { get; private set; }
 
+        // False if the file has no sheet of the right name, so there's no format in it.
+        public bool HasSheet { get; private set; }
+
         public bool LockChannels { get; private set; }
 
         public bool CreateBrackets { get; private set; }
@@ -53,6 +56,8 @@ namespace Spreadsheets
                 Logger.AllLog.Log(this, $"Could not load sheet format '{file.Name}': no '{sheetname}' worksheet found.");
                 return;
             }
+            HasSheet = true;
+
             int i = 1;
             foreach (string heading in sheet.GetRowText(1))
             {

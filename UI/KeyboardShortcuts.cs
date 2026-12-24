@@ -305,17 +305,22 @@ namespace Composition.Input
         [DisplayName("OBS Resume Notifications")]
         public ShortcutKey OBSResumeNotifications { get; set; }
 
+        // Not shown in the editor, as they do nothing: GlobalInterceptKeys, which listens for them, is never started.
+        [Browsable(false)]
         [Category("Global / Unfocused")]
         [DisplayName("Global Start / Stop Race")]
         public ShortcutKey GlobalStartStopRace { get; set; }
 
+        [Browsable(false)]
         [Category("Global / Unfocused")]
         public ShortcutKey GlobalNextRace { get; set; }
 
+        [Browsable(false)]
         [Category("Global / Unfocused")]
         [DisplayName("Global Previous Race")]
         public ShortcutKey GlobalPrevRace { get; set; }
 
+        [Browsable(false)]
         [Category("Global / Unfocused")]
         public ShortcutKey GlobalCopyResults { get; set; }
 

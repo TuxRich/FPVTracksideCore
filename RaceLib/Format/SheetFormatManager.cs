@@ -148,7 +148,7 @@ namespace RaceLib.Format
                         Logger.AllLog.LogException(this, e);
                     }
 
-                    if (sheetFile != null)
+                    if (sheetFile != null && sheetFile.HasSheet)
                     {
                         yield return sheetFile;
                     }
@@ -312,6 +312,7 @@ namespace RaceLib.Format
             public int Channels { get; private set; }
             public int Pilots { get; private set; }
             public string Name { get; private set; }
+            public bool HasSheet { get; private set; }
 
             public FileInfo FileInfo { get; private set; }
 
@@ -323,6 +324,7 @@ namespace RaceLib.Format
                 Pilots = sheetFormat.GetPilots().Count();
                 Channels = sheetFormat.Channels;
                 Name = sheetFormat.Name;
+                HasSheet = sheetFormat.HasSheet;
             }
         }
     }

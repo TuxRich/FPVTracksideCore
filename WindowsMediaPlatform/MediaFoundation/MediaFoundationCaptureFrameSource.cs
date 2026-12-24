@@ -123,7 +123,11 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         public override void CleanUp()
         {
-            Logger.VideoLog.LogCall(this);
+            // Not when there's nothing to clean up: it's called every few seconds while the device isn't plugged in.
+            if (reader != null || recorder.Recording)
+            {
+                Logger.VideoLog.LogCall(this);
+            }
 
             dxgiManager?.Dispose();
             dxgiManager = null;

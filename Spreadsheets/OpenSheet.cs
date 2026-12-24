@@ -44,7 +44,7 @@ namespace Spreadsheets
                 if (sheet == null)
                 {
                     string availableSheets = string.Join(", ", package.Workbook.Worksheets.Select(s => s.Name));
-                    Logger.Sheets.Log(this, $"Sheet '{sheetname}' not found in '{excelFile.Name}'. Available sheets: {availableSheets}", null, Logger.LogType.Error);
+                    Logger.Sheets.Log(this, $"Sheet '{sheetname}' not found in '{excelFile.Name}'. Available sheets: {availableSheets}");
 
                     Dispose();
                     return false;

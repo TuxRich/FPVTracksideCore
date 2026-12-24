@@ -149,7 +149,16 @@ namespace Sound
                 filename = IOTools.ResolveFromWorkingDirectory(filename);
             }
 
-            if (File.Exists(filename) && !effects.ContainsKey(filename))
+            // More than one sound can use the same file.
+            lock (effects)
+            {
+                if (effects.TryGetValue(filename, out SoundEffect loaded))
+                {
+                    return loaded;
+                }
+            }
+
+            if (File.Exists(filename))
             {
                 using (FileStream fileStream = new FileStream(filename, FileMode.Open))
                 {

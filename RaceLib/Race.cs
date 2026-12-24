@@ -439,6 +439,50 @@ namespace RaceLib
             return pc;
         }
 
+        // Puts another pilot on a pilot's channel, along with the laps and sector times flown on it. In one go, as a pass of the
+        // gate while there's nobody on the channel is ignored.
+        public RacePilotChannel ChangePilot(IDatabase db, Pilot oldPilot, Pilot newPilot)
+        {
+            RacePilotChannel removed;
+            RacePilotChannel added;
+            lock (PilotChannels)
+            {
+                removed = PilotChannels.Get(oldPilot);
+                if (removed == null || newPilot == null || PilotChannels.Contains(newPilot))
+                    return null;
+
+                added = new RacePilotChannel(newPilot, removed.Channel);
+                PilotChannels[PilotChannels.IndexOf(removed)] = added;
+            }
+            GiveLaps(added.Channel, newPilot);
+
+            db.Delete(removed);
+            db.Insert(added);
+            db.Update(this);
+            db.Update(newPilot);
+
+            return removed;
+        }
+
+        // The laps and sector times flown on a channel go to the pilot who's on it now.
+        public void GiveLaps(Channel channel, Pilot pilot)
+        {
+            Detection[] detections;
+            lock (Detections)
+            {
+                detections = Detections.ToArray();
+            }
+
+            // A lap's own as well, in case it isn't one of the race's.
+            foreach (Detection detection in detections.Concat(GetLaps(l => l.Detection != null).Select(l => l.Detection)))
+            {
+                if (detection.Channel == channel)
+                {
+                    detection.Pilot = pilot;
+                }
+            }
+        }
+
         public RacePilotChannel ClearChannel(IDatabase db, Channel channel)
         {
             lock (PilotChannels)

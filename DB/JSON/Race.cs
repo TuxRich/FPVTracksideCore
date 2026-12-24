@@ -47,12 +47,28 @@ namespace DB.JSON
         public Race(RaceLib.Race obj)
             : base(obj)
         {
+            // Copied first, as a race can be saved by one thread while a lap's being added to it by another, and going through a
+            // list that's changed fails the save. PilotChannels isn't locked, as races are saved with it locked.
             if (obj.PilotChannels != null)
-                PilotChannels = obj.PilotChannels.Convert<RacePilotChannel>().ToList();
+                PilotChannels = obj.PilotChannels.ToArray().Convert<RacePilotChannel>().ToList();
             if (obj.Laps != null)
-                Laps = obj.Laps.Convert<Lap>().ToList();
+            {
+                RaceLib.Lap[] laps;
+                lock (obj.Laps)
+                {
+                    laps = obj.Laps.ToArray();
+                }
+                Laps = laps.Convert<Lap>().ToList();
+            }
             if (obj.Detections != null)
-                Detections = obj.Detections.Convert<Detection>().ToList();
+            {
+                RaceLib.Detection[] detections;
+                lock (obj.Detections)
+                {
+                    detections = obj.Detections.ToArray();
+                }
+                Detections = detections.Convert<Detection>().ToList();
+            }
             if (obj.Round != null)
                 Round = obj.Round.ID;
             if (obj.Event != null)

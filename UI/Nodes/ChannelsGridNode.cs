@@ -55,6 +55,10 @@ namespace UI.Nodes
         public event ChannelNodeBase.ChannelNodeDelegate OnChannelNodeClick;
         public event ChannelNodeBase.ChannelNodeDelegate OnChannelNodeCloseClick;
 
+        // The channel's about to be changed, or all of them if it's null. One that's shown full screen, as it is while its pilot's
+        // announced, isn't in here, and has to be put back first or there'd be two of it.
+        public event Action<Channel> OnChannelNodeNeeded;
+
         private Size withLaps;
         private Size withOutLaps;
 
@@ -160,6 +164,7 @@ namespace UI.Nodes
 
             EventManager.RaceManager.OnPilotAdded += OnRaceManagerAddPilot;
             EventManager.RaceManager.OnPilotRemoved += RemovePilot;
+            EventManager.RaceManager.OnRacePilotsSet += OnRacePilotsSet;
             EventManager.RaceManager.OnRaceClear += RaceManager_OnRaceClear;
             EventManager.RaceManager.OnRaceStart += RaceManager_OnRaceStart;
             EventManager.RaceManager.OnRaceEnd += RaceManager_OnRaceEnd;
@@ -180,6 +185,7 @@ namespace UI.Nodes
         {
             EventManager.RaceManager.OnPilotAdded -= OnRaceManagerAddPilot;
             EventManager.RaceManager.OnPilotRemoved -= RemovePilot;
+            EventManager.RaceManager.OnRacePilotsSet -= OnRacePilotsSet;
             EventManager.RaceManager.OnRaceClear -= RaceManager_OnRaceClear;
             EventManager.RaceManager.OnRaceStart -= RaceManager_OnRaceStart;
             EventManager.RaceManager.OnRaceEnd -= RaceManager_OnRaceEnd;
@@ -239,6 +245,8 @@ namespace UI.Nodes
        
         public void Refresh()
         {
+            OnChannelNodeNeeded?.Invoke(null);
+
             ClearPilots();
             Reorder();
 
@@ -509,6 +517,15 @@ namespace UI.Nodes
             AddPilots(pilotChannel);
         }
 
+        // A bracket sheet has filled in the open race again, e.g. because an earlier result's been corrected.
+        private void OnRacePilotsSet(Race race)
+        {
+            if (ReplayRace != null || race != EventManager.RaceManager.CurrentRace || race.Running)
+                return;
+
+            Refresh();
+        }
+
         public ChannelNodeBase[] AddPilots(params PilotChannel[] pilotChannels)
         {
             ChannelNodeBase[] channelNodeBases = new ChannelNodeBase[pilotChannels.Length];
@@ -551,6 +568,8 @@ namespace UI.Nodes
 
         private ChannelNodeBase GetCreateChannelNode(Channel c)
         {
+            OnChannelNodeNeeded?.Invoke(c);
+
             lock (channelCreationLock)
             {
                 ChannelNodeBase channelNodeBase = ChannelNodes.FirstOrDefault(cia => cia.Channel == c);
@@ -637,6 +656,7 @@ namespace UI.Nodes
             if (ReplayRace != null)
                 return;
 
+            OnChannelNodeNeeded?.Invoke(pc.Channel);
             RemovePilot(pc.Pilot);
         }
 

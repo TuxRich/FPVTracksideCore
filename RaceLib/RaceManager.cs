@@ -2522,69 +2522,106 @@ namespace RaceLib
             }
         }
 
-        public bool SetPilot(Race race, Channel channel, Pilot toAdd, bool revalidateLaps = true)
+        // Has the Live tab, and whatever else shows the open race, follow a change to its pilots. While it's being flown only
+        // their channel's done, as showing everyone again brings back the ones that have crashed out.
+        private void OnPilotChanged(Race race, PilotChannel removed, PilotChannel added)
         {
-            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
-            {
-                if (race.SetPilot(db, channel, toAdd, true) != null)
-                {
-                    if (race.Ended)
-                    {
-                        Lap[] laps = race.GetLaps(l => l.Detection.Channel == channel);
-                        foreach (Lap lap in laps)
-                        {
-                            if (revalidateLaps)
-                            {
-                                lap.Detection.Valid = true;
-                            }
-                            lap.Detection.Pilot = toAdd;
-                        }
-                        db.Update(race);
+            if (race != CurrentRace)
+                return;
 
-                        EventManager.LapRecordManager.ClearPilot(toAdd);
-                        EventManager.LapRecordManager.UpdatePilot(toAdd);
-                        EventManager.SpeedRecordManager.UpdatePilot(toAdd);
-                        EventManager.ResultManager.SaveResults(race);
-                    }
-                    return true;
-                }
-                return false;
+            if (removed != null)
+            {
+                OnPilotRemoved?.Invoke(removed);
+            }
+
+            if (added != null)
+            {
+                OnPilotAdded?.Invoke(added);
+            }
+
+            if (!race.Running)
+            {
+                EventManager.RefreshIfIsCurrent(race);
             }
         }
 
-        // Replaces a pilot in a race on the same channel. If the race has ended, their laps go to the new pilot.
+        // The records, and the result if the race is over, of pilots whose laps in a race have changed.
+        private void UpdatePilotsLaps(Race race, params Pilot[] pilots)
+        {
+            foreach (Pilot pilot in pilots)
+            {
+                EventManager.LapRecordManager.ClearPilot(pilot);
+                EventManager.LapRecordManager.UpdatePilot(pilot);
+                EventManager.SpeedRecordManager.UpdatePilot(pilot);
+            }
+
+            if (race.Ended)
+            {
+                EventManager.ResultManager.SaveResults(race);
+            }
+        }
+
+        // Laps already flown on the channel go to the pilot.
+        public bool SetPilot(Race race, Channel channel, Pilot toAdd)
+        {
+            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
+            {
+                if (race.SetPilot(db, channel, toAdd, true) == null)
+                    return false;
+
+                if (race.Started)
+                {
+                    race.GiveLaps(channel, toAdd);
+
+                    // They're made invalid when a pilot's taken out of a race that's over, but not during it.
+                    if (race.Ended)
+                    {
+                        foreach (Lap lap in race.GetLaps(l => l.Detection.Channel == channel))
+                        {
+                            lap.Detection.Valid = true;
+                        }
+                    }
+                    db.Update(race);
+                }
+            }
+
+            if (race.Started)
+            {
+                UpdatePilotsLaps(race, toAdd);
+            }
+
+            OnPilotChanged(race, null, race.GetPilotChannel(toAdd));
+            return true;
+        }
+
+        // Replaces a pilot in a race on the same channel. Their laps go to the new pilot. Those disqualified, or allowed, stay so.
         public bool ChangePilot(Race race, Pilot oldPilot, Pilot newPilot)
         {
             Logger.RaceLog.LogCall(this, race, oldPilot, newPilot);
 
-            Channel channel = race.GetChannel(oldPilot);
-            if (channel == null || race.Pilots.Contains(newPilot))
-                return false;
-
-            // Remove without invalidating the laps, so any lap validity changes (marshalling etc) are kept
+            PilotChannel removed;
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
             {
-                if (race.RemovePilot(db, oldPilot, true) == null)
+                removed = race.ChangePilot(db, oldPilot, newPilot);
+                if (removed == null)
                     return false;
             }
 
-            if (!SetPilot(race, channel, newPilot, false))
-                return false;
-
-            if (race.Ended)
+            if (race.Started)
             {
-                EventManager.LapRecordManager.ClearPilot(oldPilot);
-                EventManager.LapRecordManager.UpdatePilot(oldPilot);
-                EventManager.SpeedRecordManager.UpdatePilot(oldPilot);
+                UpdatePilotsLaps(race, newPilot, oldPilot);
             }
+
+            OnPilotChanged(race, removed, race.GetPilotChannel(newPilot));
             return true;
         }
 
         public PilotChannel RemovePilot(Race race, Pilot pilot, bool force = false)
         {
+            PilotChannel result;
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
             {
-                PilotChannel result = race.RemovePilot(db, pilot, force);
+                result = race.RemovePilot(db, pilot, force);
                 if (race.Ended)
                 {
                     Lap[] laps = race.GetLaps(l => l.Detection.Pilot == pilot);
@@ -2593,14 +2630,19 @@ namespace RaceLib
                         lap.Detection.Valid = false;
                     }
                     db.Update(race);
-
-                    EventManager.LapRecordManager.ClearPilot(pilot);
-                    EventManager.LapRecordManager.UpdatePilot(pilot);
-                    EventManager.SpeedRecordManager.UpdatePilot(pilot);
-                    EventManager.ResultManager.SaveResults(race);
                 }
-                return result;
             }
+
+            if (race.Started)
+            {
+                UpdatePilotsLaps(race, pilot);
+            }
+
+            if (result != null)
+            {
+                OnPilotChanged(race, result, null);
+            }
+            return result;
         }
 
         private void OnRaceMarshal(ITimingSystem timingSystem, MarshalData marshalData)

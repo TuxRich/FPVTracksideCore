@@ -243,7 +243,11 @@ namespace UI.Nodes
 
         private void RaceManager_OnPilotChanged(PilotChannel pc)
         {
-            CrashedOutType = CrashState.AutoUp;
+            // Another pilot's been changed while they're flying: one that's crashed out still has.
+            if (!EventManager.RaceManager.RaceRunning)
+            {
+                CrashedOutType = CrashState.AutoUp;
+            }
             needUpdatePosition = true;
         }
 

@@ -160,6 +160,7 @@ namespace UI.Nodes
 
             fullScreenContainer = new FullScreenAspectClosable();
             fullScreenContainer.Close += UnFullScreen;
+            ChannelsGridNode.OnChannelNodeNeeded += OnChannelNodeNeeded;
             dockNode.Center.AddChild(fullScreenContainer);
 
             handicapStartBarNode = new HandicapStartBarNode(eventManager);
@@ -765,6 +766,15 @@ namespace UI.Nodes
                     fullscreenNodeParent = null;
                     SetScene(preFullScreenScene);
                 }
+            }
+        }
+
+        private void OnChannelNodeNeeded(Channel channel)
+        {
+            ChannelNodeBase channelNode = fullscreenNode as ChannelNodeBase;
+            if (channelNode != null && (channel == null || channelNode.Channel == channel))
+            {
+                UnFullScreen();
             }
         }
 

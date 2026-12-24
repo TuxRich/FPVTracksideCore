@@ -305,7 +305,7 @@ namespace UI.Nodes.Rounds
                         });
                     }
 
-                    mm.AddItemConfirm("Clear Race", () => { EventManager.RaceManager.ClearRace(Race); SyncSheetChange(); Refresh(); }, !EventManager.RaceManager.IsInProgress(Race));
+                    mm.AddItemConfirm("Clear Race", () => { EventManager.RaceManager.ClearRace(Race); SyncSheetChange(); Refresh(); EventManager.RefreshIfIsCurrent(Race); }, !EventManager.RaceManager.IsInProgress(Race));
                 }
 
                 if (CanEditRaces)
@@ -529,6 +529,7 @@ namespace UI.Nodes.Rounds
                 SyncSheetChange();
             }
             Refresh(true);
+            EventManager.RefreshIfIsCurrent(Race);
         }
 
         private void CopyToClipboard()
@@ -598,6 +599,7 @@ namespace UI.Nodes.Rounds
 
             SyncSheetChange();
             Refresh();
+            EventManager.RefreshIfIsCurrent(Race);
         }
 
         private void SetBracket(Brackets bracket)
@@ -782,6 +784,18 @@ namespace UI.Nodes.Rounds
                 }
             }
             EventManager ev = EventRaceNode.EventManager;
+
+            // Onto a pilot who's flying, from the pilot list. The same as Change Pilot in the menu.
+            Pilot flying = EventRaceNode.Race.Running ? EventRaceNode.Race.GetPilot(channel) : null;
+            if (prin == null && flying != null && !EventRaceNode.Race.HasPilot(ipilotnode.Pilot))
+            {
+                if (!ev.RaceManager.ChangePilot(EventRaceNode.Race, flying, ipilotnode.Pilot))
+                    return false;
+
+                EventRaceNode.SyncSheetChange();
+                EventRaceNode.Refresh();
+                return true;
+            }
 
             using (IDatabase db = DatabaseFactory.Open(EventRaceNode.EventManager.EventId))
             {

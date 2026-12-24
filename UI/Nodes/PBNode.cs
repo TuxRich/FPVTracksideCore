@@ -201,7 +201,6 @@ namespace UI.Nodes
             LapCount = EventManager.Event.PBLaps;
 
             EventManager.LapRecordManager.OnNewPersonalBest += RecordManager_OnNewPersonalBest;
-            EventManager.LapRecordManager.OnNewOveralBest += RecordManager_OnNewOveralBest;
             EventManager.OnEventChange += EventManager_OnEventChange;
         }
 
@@ -209,7 +208,6 @@ namespace UI.Nodes
         public override void Dispose()
         {
             EventManager.LapRecordManager.OnNewPersonalBest -= RecordManager_OnNewPersonalBest;
-            EventManager.LapRecordManager.OnNewOveralBest -= RecordManager_OnNewOveralBest;
             EventManager.OnEventChange -= EventManager_OnEventChange;
 
             base.Dispose();
@@ -218,12 +216,14 @@ namespace UI.Nodes
         private void RecordManager_OnNewPersonalBest(Pilot p, int lc, Lap[] l)
         {
             if (Pilot == p)
-                SetPersonalBest(lc, l, false);
-        }
-
-        private void RecordManager_OnNewOveralBest(Pilot p, int lc, Lap[] l)
-        {
-            SetTint(lc, l, Pilot == p);
+            {
+                SetPersonalBest(lc, l, EventManager.LapRecordManager.IsOverallBest(lc, l));
+            }
+            else if (HasPB && lc == LapCount)
+            {
+                // This pilot may have lost the record, or have it now.
+                SetTint(lc, Laps, EventManager.LapRecordManager.IsOverallBest(lc, Laps));
+            }
         }
 
         private void EventManager_OnEventChange()

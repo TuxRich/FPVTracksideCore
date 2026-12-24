@@ -17,7 +17,6 @@ namespace RaceLib
         public RaceManager RaceManager { get; private set; }
         public EventManager EventManager { get; private set; }
 
-        private Dictionary<int, Lap[]> overallBest;
         public Dictionary<Pilot, PilotLapRecord> Records { get; private set; }
 
         private Dictionary<Pilot, PilotPosition> pastPositions;
@@ -36,7 +35,6 @@ namespace RaceLib
 
             Records = new Dictionary<Pilot, PilotLapRecord>();
             ConsecutiveLapsToTrack = new int[0];
-            overallBest = new Dictionary<int, Lap[]>();
             pastPositions = new Dictionary<Pilot, PilotPosition>();
         }
 
@@ -146,7 +144,7 @@ namespace RaceLib
             Lap[] laps = race.GetLaps(l => l.Pilot == lap.Pilot && l.Detection.Valid);
             if (IsRecord(lap.Pilot, laps))
             {
-                UpdatePilot(lap.Pilot);
+                UpdatePilot(lap.Pilot, true);
             }
         }
 
@@ -177,9 +175,8 @@ namespace RaceLib
 
         public void DisqLap(Lap lap)
         {
-            if (overallBest.Values.SelectMany(s => s).Contains(lap))
+            if (ConsecutiveLapsToTrack.Any(n => GetOverallBest(n).Contains(lap)))
             {
-                overallBest.Clear();
                 UpdateAll();
             }
             else
@@ -196,7 +193,13 @@ namespace RaceLib
             }
         }
 
+        // An overall best is only new, and announced, when it's just been flown, and not when the laps have been changed.
         public void UpdatePilot(Pilot pilot)
+        {
+            UpdatePilot(pilot, false);
+        }
+
+        private void UpdatePilot(Pilot pilot, bool announceOverall)
         {
             PilotLapRecord plr = GetPilotLapRecord(pilot);
             if (plr == null)
@@ -204,7 +207,16 @@ namespace RaceLib
 
             foreach (int consecutive in ConsecutiveLapsToTrack)
             {
-                plr.UpdateBestConsecutiveLaps(consecutive);
+                if (plr.UpdateBestConsecutiveLaps(consecutive))
+                {
+                    Lap[] laps = plr.GetBestConsecutiveLaps(consecutive);
+                    OnNewPersonalBest?.Invoke(pilot, consecutive, laps);
+
+                    if (announceOverall && IsOverallBest(consecutive, laps))
+                    {
+                        OnNewOveralBest?.Invoke(pilot, consecutive, laps);
+                    }
+                }
             }
 
             if (EventManager.Event.EventType.HasLapCountLimit())
@@ -225,53 +237,34 @@ namespace RaceLib
                 {
                     plr = new PilotLapRecord(this, pilot);
                     Records.Add(pilot, plr);
-                    plr.OnNewBest += OnNewPilotBest;
                 }
             }
 
             return plr;
         }
 
-        private void OnNewPilotBest(Pilot p, int lapCount, Lap[] laps)
+        // The fastest of the pilots' records, empty if there are none. It used to be kept when it was set, and stayed the one to
+        // beat after its race had been reset or deleted, or its pilot taken out of it, so nobody was shown as the fastest.
+        private Lap[] GetOverallBest(int lapCount)
         {
-            OnNewPersonalBest?.Invoke(p, lapCount, laps);
-
-            if (laps.Length != 0 && IsOverallBest(lapCount, laps))
+            Lap[] best = new Lap[0];
+            lock (Records)
             {
-                OnNewOveralBest?.Invoke(p, lapCount, laps);
+                foreach (PilotLapRecord plr in Records.Values)
+                {
+                    Lap[] laps = plr.GetBestConsecutiveLaps(lapCount);
+                    if (laps.Length > 0 && (best.Length == 0 || laps.TotalTime() < best.TotalTime()))
+                    {
+                        best = laps;
+                    }
+                }
             }
+            return best;
         }
 
         public bool IsOverallBest(int lapCount, Lap[] laps)
         {
-            bool isBest = false;
-
-            if (laps.Length == 0)
-            {
-                return false;
-            }
-
-            Lap[] bestLaps;
-            if (overallBest.TryGetValue(lapCount, out bestLaps))
-            {
-                if (bestLaps.TotalTime() > laps.TotalTime())
-                {
-                    overallBest[lapCount] = laps;
-                    isBest = true;
-                }
-
-                if (bestLaps.FirstOrDefault() == laps.FirstOrDefault() && bestLaps.FirstOrDefault() != null)
-                {
-                    isBest = true;
-                }
-            }
-            else
-            {
-                overallBest.Add(lapCount, laps);
-                isBest = true;
-            }
-
-            return isBest;
+            return laps.Length > 0 && GetOverallBest(lapCount).FirstOrDefault() == laps.First();
         }
 
         public void UpdateAll()
@@ -288,6 +281,9 @@ namespace RaceLib
                 GetPilotLapRecord(p);
             }
 
+            // Told about once they've all been worked out, as who's the fastest isn't known until then. That's not a new
+            // overall best: it's announced, and nobody's just flown it.
+            List<Tuple<PilotLapRecord, int>> updated = new List<Tuple<PilotLapRecord, int>>();
             lock (Records)
             {
                 foreach (PilotLapRecord plr in Records.Values)
@@ -299,7 +295,10 @@ namespace RaceLib
                 {
                     foreach (int consecutive in ConsecutiveLapsToTrack)
                     {
-                        plr.UpdateBestConsecutiveLaps(consecutive);
+                        if (plr.UpdateBestConsecutiveLaps(consecutive))
+                        {
+                            updated.Add(new Tuple<PilotLapRecord, int>(plr, consecutive));
+                        }
                     }
 
                     if (EventManager.Event.EventType.HasLapCountLimit())
@@ -307,6 +306,11 @@ namespace RaceLib
                         plr.UpdateRaceTime(EventManager.Event.Laps);
                     }
                 }
+            }
+
+            foreach (Tuple<PilotLapRecord, int> record in updated)
+            {
+                OnNewPersonalBest?.Invoke(record.Item1.Pilot, record.Item2, record.Item1.GetBestConsecutiveLaps(record.Item2));
             }
         }
 
@@ -357,24 +361,15 @@ namespace RaceLib
 
         public bool IsRecord(Lap lap, int lapCount, out bool overalBest)
         {
-            Lap[] laps;
-            if (overallBest.TryGetValue(lapCount, out laps))
-            {
-                if (laps.Any(l => l.ID == lap.ID))
-                {
-                    overalBest = true;
-                    return true;
-                }
-            }
-
             overalBest = false;
 
             PilotLapRecord plr = GetPilotLapRecord(lap.Pilot);
             if (plr != null)
             {
-                laps = plr.GetBestConsecutiveLaps(lapCount);
+                Lap[] laps = plr.GetBestConsecutiveLaps(lapCount);
                 if (laps.Any(l => l.ID == lap.ID))
                 {
+                    overalBest = IsOverallBest(lapCount, laps);
                     return true;
                 }
             }
@@ -463,7 +458,6 @@ namespace RaceLib
 
         public void Clear()
         {
-            overallBest.Clear();
             Records.Clear();
         }
 
@@ -610,8 +604,6 @@ namespace RaceLib
     {
         public delegate void NewRecord(Pilot p, int recordLapCount, Lap[] laps);
 
-        public event NewRecord OnNewBest;
-
         public Pilot Pilot { get; private set; }
         private Dictionary<int, Lap[]> best;
 
@@ -634,34 +626,26 @@ namespace RaceLib
             best = new Dictionary<int, Lap[]>();
         }
 
-        public void SetBestConsecutiveLaps(IEnumerable<Lap> laps, int lapCount)
-        {
-            Lap[] aLaps = laps.ToArray();
-            if (best.ContainsKey(lapCount))
-            {
-                best[lapCount] = aLaps;
-            }
-            else
-            {
-                best.Add(lapCount, aLaps);
-            }
-        }
-
+        // Read while a lap's being recorded on another thread.
         public Lap[] GetBestConsecutiveLaps(int lapCount)
         {
-            Lap[] laps = null;
-            if (!best.TryGetValue(lapCount, out laps))
+            lock (best)
             {
-                return new Lap[0];
+                Lap[] laps = null;
+                if (!best.TryGetValue(lapCount, out laps))
+                {
+                    return new Lap[0];
+                }
+                return laps;
             }
-            return laps;
         }
         public Lap[] GetBestRaceTime()
         {
             return bestRaceTime;
         }
 
-        public void UpdateBestConsecutiveLaps(int lapCount)
+        // Whether it's changed.
+        public bool UpdateBestConsecutiveLaps(int lapCount)
         {
             Lap[] bestLaps;
 
@@ -684,29 +668,22 @@ namespace RaceLib
                 bestLaps = LapRecordManager.GetBestLaps(races, Pilot, lapCount).ToArray();
             }
 
-            if (bestLaps.Any())
+            lock (best)
             {
-                if (best.ContainsKey(lapCount))
+                if (!bestLaps.Any())
                 {
-                    bool oldBestInvalid = best[lapCount].Any(l => !l.Detection.Valid);
-
-                    if (best[lapCount].TotalTime() != bestLaps.TotalTime() || oldBestInvalid)
-                    {
-                        SetBestConsecutiveLaps(bestLaps.ToArray(), lapCount);
-
-                        OnNewBest?.Invoke(Pilot, lapCount, bestLaps);
-                    }
+                    best.Remove(lapCount);
+                    return true;
                 }
-                else
+
+                Lap[] old;
+                if (best.TryGetValue(lapCount, out old) && old.TotalTime() == bestLaps.TotalTime() && old.All(l => l.Detection.Valid))
                 {
-                    SetBestConsecutiveLaps(bestLaps.ToArray(), lapCount);
-                    OnNewBest?.Invoke(Pilot, lapCount, bestLaps);
+                    return false;
                 }
-            }
-            else
-            {
-                best.Remove(lapCount);
-                OnNewBest?.Invoke(Pilot, lapCount, new Lap[0]);
+
+                best[lapCount] = bestLaps;
+                return true;
             }
         }
 
@@ -719,7 +696,10 @@ namespace RaceLib
         public void Clear()
         {
             bestRaceTime = new Lap[0];
-            best.Clear();
+            lock (best)
+            {
+                best.Clear();
+            }
         }
 
     }

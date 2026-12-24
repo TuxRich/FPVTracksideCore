@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.998-BIRD**, code as at commit `8d3ef329`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.1003-BIRD**, code as at commit `c548193e`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -27,6 +27,7 @@ This branch (`server-client`, **2.79.1.998-BIRD**, code as at commit `8d3ef329`)
 - **A race that can't be started**, e.g. when a timer doesn't respond, always says so, and its recording and the timing system are stopped. Depending on the kind of start it was started anyway, was left in its countdown, or nothing was said, and the recording carried on into the next race.
 - **Laps added by hand afterwards** count where they belong. A race's result was timed from the last lap added, not the last one flown, so putting in a missed start or lap once the race was over gave the wrong time and number of laps. The places were right. The race time records and *remove last lap* went by the order they were added too.
 - **The - on a round** asks before the round and its unflown races are deleted, and so does the - on a table of results. A round without races still goes straight away.
+- **A results table's settings** (*Edit Settings* on a points or times table, e.g. rollover, drop worst round or which times it shows) are kept when the event's opened again, and so is a Pack Count table. The settings went back to what they were, and the Pack Count table was gone.
 - **Points boxes** only have the keyboard while a number's being typed. After one had been clicked Space no longer started or stopped races, and Up and Down changed that pilot's points. A 5 typed into an empty box was taken for -5.
 - **Changing the lap count** leaves races that have already been flown alone. It also changed the finished race that was still open, and its result.
 - **A race stopped and resumed more than once** keeps the right time. Only the last pause was taken off the race clock, so a timed race ended early. Whether a pilot's last lap still counts, and whether they've finished, also goes by the race clock now; pauses were ignored.
@@ -47,6 +48,8 @@ This branch (`server-client`, **2.79.1.998-BIRD**, code as at commit `8d3ef329`)
 - A replay in a second window belongs to its own race. Laps added or changed in it went to the race open in the main window, or were lost if there wasn't one, and its pilots and lap lists changed when another race was opened or flown.
 - A camera that sends H.264 no longer fills the PC's memory. Every decoded picture was kept, about 1 GB a second at 1080p60.
 - Faster frame-by-frame stepping in replays.
+- A replay stops on its last picture at the end, whether it's played there or the end of the seek bar is clicked. The old picture stayed up after a jump to the end, the clock ran on past the video, and one or more processor cores were kept busy until the replay was closed. A jump made just as the one before it was being started is no longer lost.
+- Closing a replay can't lock up the app. It could when the replay was at its end. Closing one could also take a second or more, and leave its video thread running.
 - Shortcuts to toggle fullscreen for a channel group's pilot, live or in replay. The hide-channel shortcuts work again.
 
 **Interface, stability and builds**
@@ -68,6 +71,8 @@ This branch (`server-client`, **2.79.1.998-BIRD**, code as at commit `8d3ef329`)
 - Text and images removed by a click or a key press are disposed once the frame being drawn is finished with them. Clicks are handled on their own thread, and a texture disposed there while the frame still had it queued failed the frame or crashed the app outright (an access violation in Direct3D). It showed when adding a lap in the replay of a race with 200 laps, which rebuilds every lap marker on the seek bar.
 - Video frame textures are disposed by the drawing thread, between frames. A video source cleaned up by the video thread disposed its texture there and then: when a capture device reconnects after dropping out, and whenever a replay is closed. The frame being drawn could still have that texture queued, or be copying a video frame into it, the same Direct3D failure as above. A picture whose source has dropped out is drawn blank until it's back, not from the disposed texture. A drawer disposed after its own frame failed (a channel's thumbnail) no longer waits 5 s for that frame to end, which stopped all drawing.
 - The striped row backgrounds of the results tables (Lap Records, Lap Count, Points, Final Results) scroll with their rows. They stayed still while the rows scrolled over them.
+- *Cancel* in an editor (pilots, points, event and sound settings, etc.) puts everything back. It kept what had just been typed if the box still had the keyboard, and if an item was changed, another looked at, and the first changed again, it only went back to the first change.
+- *Choose* for a sound's file: cancelling the Windows dialog leaves the file as it was, where it took it away, so a beep was spoken as "BEEP". The file chosen is shown in the box, and isn't replaced by the old one on *Ok*. A sound whose file is missing goes back to its usual file and keeps its volume, words and other settings, which were all reset the next time an event was opened. So were those of a sound whose file box had been clicked in or emptied.
 - The loading screen can't be left up, blocking clicks, by a job that finished as it was being added.
 - Loading the video devices can't hang the app when one of them can't be opened, and one failed job on the video worker thread no longer blocks or repeats the others.
 - A profile whose event folder can't be reached (e.g. a review profile pointing at a share that's offline) no longer closes the app: the default profile is loaded instead, with a message saying why. Errors on the window's message loop are logged rather than lost.

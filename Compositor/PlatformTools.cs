@@ -103,6 +103,9 @@ namespace Composition
     {
         // Why the graphics device no longer works, or null if it does. Can be called from any thread.
         string GetProblem();
+
+        // How much of the graphics card's memory the app's using, and how much Windows lets it have, in bytes.
+        void GetMemory(out long used, out long allowed);
     }
 
     public class LoginDetails

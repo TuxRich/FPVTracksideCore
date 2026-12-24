@@ -258,6 +258,18 @@ namespace WindowsPlatform
             return reason.Failure ? reason.ToString() : null;
         }
 
+        public void GetMemory(out long used, out long allowed)
+        {
+            using (SharpDX.DXGI.Device dxgiDevice = device.QueryInterface<SharpDX.DXGI.Device>())
+            using (SharpDX.DXGI.Adapter adapter = dxgiDevice.Adapter)
+            using (SharpDX.DXGI.Adapter3 adapter3 = adapter.QueryInterface<SharpDX.DXGI.Adapter3>())
+            {
+                SharpDX.DXGI.QueryVideoMemoryInformation memory = adapter3.QueryVideoMemoryInfo(0, SharpDX.DXGI.MemorySegmentGroup.Local);
+                used = memory.CurrentUsage;
+                allowed = memory.Budget;
+            }
+        }
+
         public void Dispose()
         {
             device?.Dispose();

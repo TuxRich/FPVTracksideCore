@@ -52,6 +52,7 @@ namespace UI
         public ReopenInfo Reopen { get; set; }
 
         private GraphicsRecovery graphicsRecovery;
+        private MemoryLog memoryLog;
         private volatile bool readyToReopen;
 
         public DirectoryInfo Log { get; private set; }
@@ -142,6 +143,7 @@ namespace UI
             Logger.UI.Log(this, this.ToString(), "Dispose");
 
             graphicsRecovery?.Dispose();
+            memoryLog?.Dispose();
 
             Background.Dispose();
 
@@ -259,6 +261,9 @@ namespace UI
             Logger.UI.Log(this, this.Window.Title, "LoadContent");
 
             WatchGraphicsDevice();
+
+            memoryLog?.Dispose();
+            memoryLog = new MemoryLog(PlatformTools, GraphicsDevice);
 
             base.LoadContent();
 

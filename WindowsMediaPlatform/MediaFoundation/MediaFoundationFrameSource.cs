@@ -228,8 +228,12 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         public HResult Read(out IMFSample sample)
         {
+            return Read(out sample, out MF_SOURCE_READER_FLAG streamFlags);
+        }
+
+        protected HResult Read(out IMFSample sample, out MF_SOURCE_READER_FLAG streamFlags)
+        {
             int streamIndex;
-            MF_SOURCE_READER_FLAG streamFlags; 
             long timestamp;
 
             return reader.ReadSample((int)MF_SOURCE_READER.FirstVideoStream, 0, out streamIndex, out streamFlags, out timestamp, out sample);

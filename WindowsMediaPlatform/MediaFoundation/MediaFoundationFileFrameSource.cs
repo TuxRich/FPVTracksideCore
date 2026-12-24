@@ -85,6 +85,7 @@ namespace WindowsMediaPlatform.MediaFoundation
 
         private SeekRequest seekRequest;
         private long? seekingFrame;
+        private bool decodedSinceSeek;
 
         // Frames to decode and show without seeking. The reader is already sitting on the next
         // sample, so stepping forward is one decode instead of a seek back to the keyframe.
@@ -164,7 +165,8 @@ namespace WindowsMediaPlatform.MediaFoundation
             else
             {
                 IMFSample sample;
-                HResult hr = Read(out sample);
+                MF_SOURCE_READER_FLAG flags;
+                HResult hr = Read(out sample, out flags);
                 if (MFHelper.Succeeded(hr) && sample != null)
                 {
                     if (PlaybackSpeed == PlaybackSpeed.Slow && FrameRate > 0)
@@ -177,6 +179,7 @@ namespace WindowsMediaPlatform.MediaFoundation
 
                     sampleTime = sample.GetSampleTime();
                     sampleFrame = GetFrameTime(sampleTime);
+                    decodedSinceSeek = true;
 
                     //Logger.VideoLog.Log(this, sampleFrame + ", tim " + sample.GetSampleTime() + ", dur " + sample.GetSampleDuration());
                     CurrentlySeeking();
@@ -217,28 +220,16 @@ namespace WindowsMediaPlatform.MediaFoundation
                     base.ProcessImage();
                     MFHelper.SafeRelease(sample);
                 }
-                else
+                else if (MFHelper.Failed(hr) || (flags & MF_SOURCE_READER_FLAG.EndOfStream) != 0)
                 {
-                    // Nothing left to read, so a pending forward step can never complete.
-                    lock (seekLock)
-                    {
-                        stepForward = 0;
-                    }
-
-                    if (sampleFrame > 0 && State == States.Running)
-                    {
-                        if (Repeat)
-                        {
-                            SetPosition(TimeSpan.Zero);
-                        }
-                    }
+                    NothingLeftToRead();
                 }
             }
 
             lock (seekLock)
             {
-                SeekRequest request = seekRequest;
-                seekRequest = null;
+                // In one go, or one made in between would be lost.
+                SeekRequest request = Interlocked.Exchange(ref seekRequest, null);
 
                 if (request != null)
                 {
@@ -252,6 +243,10 @@ namespace WindowsMediaPlatform.MediaFoundation
                     {
                         if (frame < 0)
                             frame = 0;
+
+                        long lastFrame = GetFrameTime(Length) - 1;
+                        if (lastFrame > 0 && frame > lastFrame)
+                            frame = lastFrame;
 
                         ClearBackCache();
                         if (request.CacheBack)
@@ -267,10 +262,50 @@ namespace WindowsMediaPlatform.MediaFoundation
                         {
                             reader.SetCurrentPosition(Guid.Empty, value);
                             seekingFrame = frame;
+                            decodedSinceSeek = false;
                             epoch = DateTime.Now - actualMediaTime;
                         }
                     }
                 }
+            }
+        }
+
+        // The end of the video. Waits a moment, or this thread would go on asking for more as fast as it could.
+        private void NothingLeftToRead()
+        {
+            SeekRequest next = null;
+            lock (seekLock)
+            {
+                // A pending forward step can never complete.
+                stepForward = 0;
+
+                if (Repeat && State == States.Running && sampleFrame > 0)
+                {
+                    next = new SeekRequest() { MediaTime = TimeSpan.Zero };
+                }
+                else if (seekingFrame.HasValue)
+                {
+                    // The last picture's before the one being looked for, e.g. as the sound's longer. It's been decoded, but
+                    // not shown.
+                    if (decodedSinceSeek)
+                    {
+                        next = new SeekRequest() { Frame = sampleFrame };
+                    }
+                    else
+                    {
+                        seekingFrame = null;
+                    }
+                }
+            }
+
+            if (next != null)
+            {
+                // Unless there's been another.
+                Interlocked.CompareExchange(ref seekRequest, next, null);
+            }
+            else
+            {
+                wake.WaitOne(10);
             }
         }
 
@@ -374,16 +409,19 @@ namespace WindowsMediaPlatform.MediaFoundation
                 pendingCachedShow = null;
             }
 
-            // Flush any in-progress ReadSample so imageProcessor exits cleanly before
-            // base.CleanUp() releases the reader — otherwise SafeRelease races the read.
-            try
+            // Let imageProcessor finish the picture it's on, before base.CleanUp() releases the reader. Flushing the
+            // reader in the middle of a ReadSample can leave it waiting for good, so that's only for one that's stuck.
+            if (!StopProcessing())
             {
-                reader?.Flush((int)MF_SOURCE_READER.AllStreams);
-            }
-            catch (Exception e)
-            {
-                // Reader can be half-initialised (e.g. SetupReader failed on an unsupported file)
-                Logger.VideoLog.LogException(this, e);
+                try
+                {
+                    reader?.Flush((int)MF_SOURCE_READER.AllStreams);
+                }
+                catch (Exception e)
+                {
+                    // Reader can be half-initialised (e.g. SetupReader failed on an unsupported file)
+                    Logger.VideoLog.LogException(this, e);
+                }
             }
 
             base.CleanUp();
@@ -540,8 +578,7 @@ namespace WindowsMediaPlatform.MediaFoundation
 
             long target = Math.Max(0, from + count);
 
-            // A seek past the end never completes, so seekingFrame would stay set and each
-            // further step would climb from there. Keep it on the last frame.
+            // Stepping past the end stays on the last frame.
             long lastFrame = GetFrameTime(Length) - 1;
             if (lastFrame > 0)
             {

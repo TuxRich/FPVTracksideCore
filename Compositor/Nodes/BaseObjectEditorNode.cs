@@ -1312,7 +1312,15 @@ namespace Composition.Nodes
 
         private void FileChooser_OnClick(MouseInputEvent mie)
         {
-            SetValue(PlatformTools.OpenFileDialog("Choose File", FileExtension));
+            string filename = PlatformTools.OpenFileDialog("Choose File", FileExtension);
+
+            // There's none if it was cancelled, which leaves the file as it is.
+            if (!string.IsNullOrEmpty(filename))
+            {
+                // In the box too, as what's in it is set when it loses the keyboard.
+                TextValue.Text = filename;
+                SetValue(filename);
+            }
         }
     }
 

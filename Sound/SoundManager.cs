@@ -355,9 +355,14 @@ namespace Sound
                     Sound settingsSound;
                     if (sounds.TryGetValue(defaultSound.Key, out settingsSound))
                     {
-                        if (settingsSound.Filename != null && !System.IO.File.Exists(settingsSound.Filename) || reset)
+                        if (reset)
                         {
                             sounds[defaultSound.Key] = defaultSound;
+                        }
+                        else if (!string.IsNullOrEmpty(settingsSound.Filename) && !settingsSound.HasFile)
+                        {
+                            // Only the file's gone. The rest of its settings are kept.
+                            settingsSound.Filename = defaultSound.Filename;
                         }
                     }
                     else

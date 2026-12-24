@@ -140,7 +140,7 @@ namespace ImageServer
             }
         }
 
-        private struct Box
+        internal struct Box
         {
             public string Type;
             public long Position;
@@ -150,7 +150,7 @@ namespace ImageServer
             public long End { get { return Position + Size; } }
         }
 
-        private static bool ReadBox(FileStream stream, long position, long end, out Box box)
+        internal static bool ReadBox(FileStream stream, long position, long end, out Box box)
         {
             box = new Box();
             if (position + 8 > end)
@@ -183,7 +183,7 @@ namespace ImageServer
         }
 
         // An mdat box that runs to the end of the file, and no moov box.
-        private static bool IsUnfinished(FileStream stream, out Box mdat)
+        internal static bool IsUnfinished(FileStream stream, out Box mdat)
         {
             mdat = new Box();
             long length = stream.Length;
@@ -790,7 +790,7 @@ namespace ImageServer
             return w.ToArray();
         }
 
-        private static byte[] ReadBytes(FileStream stream, long position, int count)
+        internal static byte[] ReadBytes(FileStream stream, long position, int count)
         {
             byte[] bytes = new byte[count];
             int read = 0;
@@ -804,17 +804,17 @@ namespace ImageServer
             return bytes;
         }
 
-        private static uint ReadUInt32(byte[] data, int offset)
+        internal static uint ReadUInt32(byte[] data, int offset)
         {
             return (uint)(data[offset] << 24 | data[offset + 1] << 16 | data[offset + 2] << 8 | data[offset + 3]);
         }
 
-        private static ulong ReadUInt64(byte[] data, int offset)
+        internal static ulong ReadUInt64(byte[] data, int offset)
         {
             return (ulong)ReadUInt32(data, offset) << 32 | ReadUInt32(data, offset + 4);
         }
 
-        private class BoxWriter
+        internal class BoxWriter
         {
             private MemoryStream stream = new MemoryStream();
             private Stack<long> starts = new Stack<long>();

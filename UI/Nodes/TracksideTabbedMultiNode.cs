@@ -254,7 +254,7 @@ namespace UI.Nodes
         {
             if (race != null && race.Ended)
             {
-                replayButton.Enabled = VideoManager.HasReplay(race) && !VideoManager.Finalising;
+                replayButton.Enabled = VideoManager.HasReplay(race) && !VideoManager.Finalising && !VideoManager.Joining;
             }
             else
             {

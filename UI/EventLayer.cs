@@ -131,6 +131,7 @@ namespace UI
             videoManager = VideoManagerFactory.CreateVideoManager();
             videoManager.AutoPause = true;
             videoManager.IsReviewPC = eventManager.MultiPC.IsReviewPC;
+            videoManager.JoinsRecordings = true;
 
             VideoEventManager videoEventManager = EventManager as VideoEventManager;
             if (videoEventManager != null)
@@ -699,7 +700,7 @@ namespace UI
                 {
                     Popuper.PopupConfirmation("Recover race?", () =>
                     {
-                        recoveredRace = RecoverRace(toRecover, true);
+                        recoveredRace = RecoverRace(toRecover);
                     });
                 }
             }
@@ -715,7 +716,7 @@ namespace UI
                     message += "\nLaps finished between then and about " + DateTime.Now.ToString("HH:mm:ss") + " weren't timed and need adding by hand.";
                     if (videoManager.VideoConfigs.Any(vc => vc.RecordVideoForReplays))
                     {
-                        message += " The video from before is kept in the race's folder, but isn't shown in the replay.";
+                        message += " The video from before is kept, and put back together with the rest after the race.";
                     }
                 }
 
@@ -781,11 +782,11 @@ namespace UI
                         return;
 
                     Logger.RaceLog.Log(this, "Resuming the race that was running when the graphics driver stopped", toRecover);
-                    if (!RecoverRace(toRecover, true))
+                    if (!RecoverRace(toRecover))
                     {
                         Popuper.PopupConfirmation("The timing system isn't ready to carry on with the race.\nRecover race?", () =>
                         {
-                            RecoverRace(toRecover, true);
+                            RecoverRace(toRecover);
                         });
                     }
                 });
@@ -796,14 +797,18 @@ namespace UI
             }
         }
 
-        // A race is recorded from when it's started, so one carried on with after the app was closed part way through wasn't
-        // recorded any further.
+        // A race is recorded from when it's started, so one carried on with after it had ended, or after the app was closed
+        // part way through, wasn't recorded any further.
         private void CarryOnRecording(Race race)
         {
             Task.Run(() =>
             {
-                // Pilots' cameras are only recorded once they're on the screen.
-                Thread.Sleep(3000);
+                // Pilots' cameras are only recorded once they're on the screen. Those that aren't by then won't be.
+                DateTime timeout = DateTime.Now + TimeSpan.FromSeconds(3);
+                while (!videoManager.IsReadyToRecord() && DateTime.Now < timeout)
+                {
+                    Thread.Sleep(50);
+                }
 
                 if (!IsDisposed && race == EventManager.RaceManager.CurrentRace && race.Running)
                 {
@@ -884,10 +889,10 @@ namespace UI
             });
         }
 
-        private bool RecoverRace(Race toRecover, bool record = false)
+        private bool RecoverRace(Race toRecover)
         {
             bool recoveredRace = EventManager.RaceManager.ResumeRace(toRecover);
-            if (recoveredRace && record)
+            if (recoveredRace)
             {
                 CarryOnRecording(toRecover);
             }

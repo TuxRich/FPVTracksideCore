@@ -108,6 +108,24 @@ namespace UI.Video
         // clears out old recordings: they aren't its own.
         public bool IsReviewPC { get; set; }
 
+        // For the one that records the event's races, and not those that play them back.
+        public bool JoinsRecordings { get; set; }
+
+        // Races whose recording was made in parts, to be put back into one (see RecordingParts). Those from before the event
+        // was opened are looked for first.
+        private readonly HashSet<string> toJoin = new HashSet<string>();
+        private bool lookedForParts;
+        private DateTime nextJoin = DateTime.MinValue;
+        private TimeSpan joinInterval = minimumJoinInterval;
+        private static readonly TimeSpan minimumJoinInterval = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan maximumJoinInterval = TimeSpan.FromMinutes(10);
+
+        // As well as what recording needs, so there's always enough to start the next race.
+        private const long minimumJoiningSpace = 1536L * 1024 * 1024;
+
+        private volatile bool joining;
+        public bool Joining { get { return joining; } }
+
         public bool Finalising
         {
             get
@@ -551,6 +569,16 @@ namespace UI.Video
             return modes.FirstOrDefault();
         }
 
+        // Pilots' cameras are only recorded while they're on the screen.
+        public bool IsReadyToRecord()
+        {
+            lock (frameSources)
+            {
+                ICaptureFrameSource[] sources = frameSources.OfType<ICaptureFrameSource>().Where(r => r.VideoConfig.RecordVideoForReplays).ToArray();
+                return sources.Any() && sources.All(r => r.IsVisible || !r.VideoConfig.VideoBounds.All(b => b.SourceType == SourceTypes.FPVFeed));
+            }
+        }
+
         public void StopRecording()
         {
             lock (recording)
@@ -602,7 +630,7 @@ namespace UI.Video
 
         // A recording that stopped part way through the race is about to be started again, which begins its file
         // afresh. What's recorded so far is kept alongside under another name, 0.mp4 as 0.part1.mp4, where it used to
-        // be deleted. It isn't shown in the replay. False if it couldn't be moved, when the recording mustn't start.
+        // be deleted. They're put back into one after the race. False if it couldn't be moved, when the recording mustn't start.
         private bool KeepRecordedPart(ICaptureFrameSource source)
         {
             try
@@ -656,7 +684,7 @@ namespace UI.Video
                 string noExtension = video.NoExtension();
 
                 int part = 1;
-                while (File.Exists(noExtension + ".part" + part + video.Extension))
+                while (File.Exists(RecordingParts.GetPartFilename(noExtension, part, video.Extension)))
                 {
                     part++;
                 }
@@ -677,7 +705,7 @@ namespace UI.Video
 
                 string parameterSets = Mp4Repair.GetParameterSetsFilename(video.FullName);
 
-                string keptAs = noExtension + ".part" + part + video.Extension;
+                string keptAs = RecordingParts.GetPartFilename(noExtension, part, video.Extension);
                 File.Move(video.FullName, keptAs);
                 Logger.VideoLog.Log(this, "Recording stopped part way through the race. Kept what there is as", keptAs);
 
@@ -688,10 +716,9 @@ namespace UI.Video
                 }
                 Task.Run(() => RepairKeptPart(keptAs, frameTimes));
 
-                // Not as .recordinfo.xml, which is what a replay looks for.
                 if (info.Exists)
                 {
-                    File.Move(info.FullName, noExtension + ".part" + part + ".recordinfo.xml.kept", true);
+                    File.Move(info.FullName, RecordingParts.GetPartInfoFilename(keptAs), true);
                 }
                 return true;
             }
@@ -804,7 +831,7 @@ namespace UI.Video
                     }
                     else if (!RecordingFailed)
                     {
-                        RecordingProblem("The recording of " + name + " stopped part way through the race and was started again. The part before that is kept in the race's folder, but isn't shown in the replay.");
+                        RecordingProblem("The recording of " + name + " stopped part way through the race and was started again. The part before that is kept, and put back together with the rest after the race.");
                     }
                 }
                 else if (!notRecordingSince.TryGetValue(source, out since))
@@ -1109,6 +1136,119 @@ namespace UI.Video
             }
         }
 
+        // Call from the worker thread.
+        private void RecordingFinished()
+        {
+            Race race = this.race;
+            if (race == null || EventDirectory == null)
+                return;
+
+            DirectoryInfo raceDirectory = new DirectoryInfo(Path.Combine(EventDirectory.FullName, race.ID.ToString()));
+            if (RecordingParts.NeedsJoining(raceDirectory))
+            {
+                lock (toJoin)
+                {
+                    toJoin.Add(raceDirectory.FullName);
+                    joinInterval = minimumJoinInterval;
+                    nextJoin = DateTime.MinValue;
+                }
+            }
+        }
+
+        // While nothing's being recorded, which has the disk to itself. Call from the worker thread.
+        private void JoinRecordings()
+        {
+            if (Joining)
+            {
+                // Only for as long as it takes to stop, so what's to be recorded can begin.
+                if (IsRecordingWanted())
+                {
+                    SpinWait.SpinUntil(() => !Joining, 500);
+
+                    if (Joining)
+                    {
+                        mutex.Set();
+                    }
+                }
+                return;
+            }
+
+            if (EventDirectory == null || IsRecordingWanted())
+                return;
+
+            lock (toJoin)
+            {
+                if (DateTime.Now < nextJoin || (lookedForParts && !toJoin.Any()))
+                    return;
+            }
+
+            lock (frameSources)
+            {
+                if (frameSources.OfType<ICaptureFrameSource>().Any(r => r.Recording || r.Finalising))
+                    return;
+            }
+
+            joining = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    string[] raceDirectories = new string[0];
+                    EventDirectory.Refresh();
+                    if (!lookedForParts && EventDirectory.Exists)
+                    {
+                        raceDirectories = EventDirectory.GetDirectories().Where(RecordingParts.NeedsJoining).Select(d => d.FullName).ToArray();
+                    }
+
+                    lock (toJoin)
+                    {
+                        lookedForParts = true;
+                        toJoin.UnionWith(raceDirectories);
+                        raceDirectories = toJoin.ToArray();
+                    }
+
+                    foreach (string raceDirectory in raceDirectories)
+                    {
+                        RecordingParts.Result result = RecordingParts.Join(new DirectoryInfo(raceDirectory), minimumJoiningSpace, () => !runWorker || IsRecordingWanted());
+                        if (result != RecordingParts.Result.NotNow)
+                        {
+                            lock (toJoin)
+                            {
+                                toJoin.Remove(raceDirectory);
+                            }
+                        }
+
+                        if (result == RecordingParts.Result.CantBeJoined && race != null && Path.GetFileName(raceDirectory) == race.ID.ToString())
+                        {
+                            OnRecordingProblem?.Invoke("The race's recording is in parts that couldn't be put back together. The replay only shows the last of them. The rest is kept in the race's folder.");
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Logger.VideoLog.LogException(this, e);
+                }
+                finally
+                {
+                    // Less and less often, e.g. for one that's open in a replay or with the disk almost full.
+                    lock (toJoin)
+                    {
+                        nextJoin = DateTime.Now + joinInterval;
+                        joinInterval = TimeSpan.FromTicks(Math.Min(joinInterval.Ticks * 2, maximumJoinInterval.Ticks));
+                    }
+                    joining = false;
+                }
+
+                OnFinishedFinalizing?.Invoke();
+                mutex.Set();
+            });
+        }
+
+        private bool IsRecordingWanted()
+        {
+            return recording.Count > 0;
+        }
+
         private void WorkerThread()
         {
             bool someFinalising = false;
@@ -1135,8 +1275,14 @@ namespace UI.Video
                         if (!Finalising)
                         {
                             someFinalising = false;
-                            OnFinishedFinalizing();
+                            RecordingFinished();
+                            OnFinishedFinalizing?.Invoke();
                         }
+                    }
+
+                    if (JoinsRecordings && !IsReviewPC)
+                    {
+                        JoinRecordings();
                     }
 
                     bool doCountClean = false;
@@ -1151,7 +1297,13 @@ namespace UI.Video
                                 if (!source.Recording)
                                 {
                                     // The last one is still being finished off.
-                                    if (hasRecorded.Contains(source) && source.Finalising)
+                                    if ((hasRecorded.Contains(source) || carryOnRecording) && source.Finalising)
+                                    {
+                                        continue;
+                                    }
+
+                                    // What there is of this race is being joined. It's been told to stop.
+                                    if (Joining)
                                     {
                                         continue;
                                     }
@@ -1177,6 +1329,11 @@ namespace UI.Video
                                     }
 
                                     string filename = GetRecordingFilename(race, (FrameSource)source);
+                                    if (!carryOnRecording && !hasRecorded.Contains(source))
+                                    {
+                                        RecordingParts.SetAside(filename);
+                                    }
+
                                     source.StartRecording(filename);
                                     doCountClean = true;
 

@@ -1,6 +1,6 @@
 # BIRD build: differences from upstream
 
-This branch (`server-client`, **2.79.1.992-BIRD**, code as at commit `97696640`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
+This branch (`server-client`, **2.79.1.998-BIRD**, code as at commit `8d3ef329`) compared with upstream master ([uewepuep/FPVTracksideCore](https://github.com/uewepuep/FPVTracksideCore), **2.79.1.955**, commit `3569a38f`), on 24 December 2026. The two split after upstream merged pull request #83 (lap editor, `838558e2`). Both are version 2.79.1. The build number counts commits since then, plus an offset (915 on both). Upstream's commits up to `3569a38f` are all here, except the ones listed under *Only in upstream*.
 
 ## Only in this version
 
@@ -29,6 +29,11 @@ This branch (`server-client`, **2.79.1.992-BIRD**, code as at commit `97696640`)
 - **The - on a round** asks before the round and its unflown races are deleted, and so does the - on a table of results. A round without races still goes straight away.
 - **Points boxes** only have the keyboard while a number's being typed. After one had been clicked Space no longer started or stopped races, and Up and Down changed that pilot's points. A 5 typed into an empty box was taken for -5.
 - **Changing the lap count** leaves races that have already been flown alone. It also changed the finished race that was still open, and its result.
+- **A race stopped and resumed more than once** keeps the right time. Only the last pause was taken off the race clock, so a timed race ended early. Whether a pilot's last lap still counts, and whether they've finished, also goes by the race clock now; pauses were ignored.
+- **The fastest lap** passes to the next fastest pilot when its race is reset or deleted, or its pilot is taken out of the race. It stayed the one to beat, and nobody was shown as the fastest until someone beat it. A record is only announced when it's been flown, not when records are worked out again.
+- **The Live tab** follows changes made to the open race's pilots from the Rounds tab's right-click menu, or by a bracket sheet. It kept showing the pilots from before. During a race, pilots who have crashed out stay that way when another pilot's changed.
+- **A pilot changed during a race**, from the menu or by dragging one on from the pilot list, gets the laps already flown on the channel, as the menu says. They were left with the pilot who had been taken out, and the new pilot's next lap was timed from the start of the race. Sector times go with the laps, after a race as well. No pass is missed as the pilot's changed, and a race can be saved at the moment a lap is added to it, which could fail.
+- **"Arm your quads"** is said again on a new voice if the PC's sound fails as it's being said. If that fails too, the race still starts and there's a message after it. It started without a word, or, if there was no voice to be had, hung until *Stop* was pressed.
 - The summary under a pilot's position shows their fastest lap when they haven't flown enough laps for a PB. It showed a time of 256204778 hours.
 
 **Video and replay**
@@ -55,6 +60,7 @@ This branch (`server-client`, **2.79.1.992-BIRD**, code as at commit `97696640`)
 - Text is drawn with Skia by default, which is 10-20 times faster than WPF, upstream's default on Windows. A profile from before is switched to Skia once, when it's next loaded. WPF can still be chosen: *Text Renderer* in the profile settings.
 - Changing tab no longer stalls for a forced garbage collection (40-50 ms on every change). That's now done in the background, and only after a replay is closed. The stage label down the side of the Rounds tab is no longer rendered again on every frame.
 - A drawing error no longer freezes the screen for 5 s or leaves images and rounds blank.
+- Pilot photos drawn with a theme's mask no longer use up graphics memory for as long as they're on screen, about 200 MB a minute for each photo at 60 frames a second.
 - When Windows resets the graphics driver, which froze the picture until the app was killed, the app finishes its recordings, starts itself again, opens the same event and resumes the race that was running, without asking. Laps finished in the few seconds between aren't timed. After three restarts in a row, each within 10 minutes of the last, it closes with a message instead. Windows with Direct3D only.
 - Event files are written to a temporary file that then takes the place of the old one in a single step, so a power cut or a crash part way through a save can't damage one. A file that can't be read is copied to `<file>.unreadable-<date>` before it's saved over; it was taken as empty, and the next save wiped it. There's a message when a file can't be read or saved.
 - Video Input Settings, Channel Settings and Keyboard Shortcuts can't be opened during a race: opening the video settings stopped the recording and cleared the race, even if they were cancelled. *Back to Event Selection*, and settings that reload the event, ask first during a race.

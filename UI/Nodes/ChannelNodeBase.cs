@@ -119,6 +119,21 @@ namespace UI.Nodes
         public const float LapLineHeight = 0.073f;
 
         public bool SingleRow { get; set; }
+
+        // The race a replay is of, which isn't the open one when it's in a second window. Otherwise the open race.
+        private Race replayRace;
+        public Race ReplayRace
+        {
+            get { return replayRace; }
+            set
+            {
+                replayRace = value;
+                LapsNode.ReplayRace = value;
+            }
+        }
+
+        private Race Race { get { return replayRace ?? EventManager.RaceManager.CurrentRace; } }
+        private EventTypes RaceType { get { return replayRace != null ? replayRace.Type : EventManager.RaceManager.RaceType; } }
         
         private DateTime? playbackTime;
 
@@ -208,6 +223,10 @@ namespace UI.Nodes
 
         private void RaceManager_OnRaceStateChanged(Race race)
         {
+            // Another race, while this shows a replay.
+            if (ReplayRace != null && race != ReplayRace)
+                return;
+
             needUpdatePosition = true; 
             needsLapRefresh = true; 
             needsSplitClear = true; 
@@ -264,7 +283,7 @@ namespace UI.Nodes
         }
         private void RaceManager_OnGamePoint(GamePoint obj)
         {
-            gamePoints.Points = EventManager.GameManager.GetCurrentGamePoints(Channel);
+            gamePoints.Points = EventManager.GameManager.GetGamePoints(Race, Channel);
         }
 
         /// <summary>Show Velocidrone gate info on this pilot's channel. Only visible when Velocidrone timer is in use.</summary>
@@ -295,6 +314,10 @@ namespace UI.Nodes
                 return;
 
             CrashedOutType = type;
+
+            // Closing a pilot's video in a replay says nothing about the race that's being flown.
+            if (ReplayRace != null)
+                return;
 
             switch (type)
             {
@@ -445,7 +468,7 @@ namespace UI.Nodes
             gamePoints.RelativeBounds = new RectangleF(0.775f, 0.8f, 0.2f, 0.2f);
             gamePoints.OnCtrlClick += () =>
             {
-                EventManager.GameManager.RemoveGamePoint(Channel);
+                EventManager.GameManager.RemoveGamePoint(Race, Channel);
             };
             DisplayNode.AddChild(gamePoints);
 
@@ -553,9 +576,9 @@ namespace UI.Nodes
                 pbBackground.Visible = PBNode.HasPB;
             }
 
-            if (EventManager.RaceManager.RaceType == EventTypes.Game)
+            if (RaceType == EventTypes.Game)
             {
-                int points = EventManager.GameManager.GetCurrentGamePoints(Channel);
+                int points = EventManager.GameManager.GetGamePoints(Race, Channel);
                 gamePoints.Points = points;
                 gamePoints.Visible = true;
             }
@@ -648,7 +671,7 @@ namespace UI.Nodes
 
         public virtual void SetLapsVisible(bool visible)
         {
-            LapsNode.Visible = visible && EventManager.RaceManager.RaceType.HasLaps();
+            LapsNode.Visible = visible && RaceType.HasLaps();
         }
 
         public void SetResult(int position, bool dnf, TimeSpan behind, Pilot behindWho)
@@ -665,7 +688,7 @@ namespace UI.Nodes
             sensitivityNode.Text = "Sens: " + Pilot.TimingSensitivityPercent + "%";
             rssiNode.Text = "";
 
-            Race race = EventManager.RaceManager.CurrentRace;
+            Race race = Race;
             if (race != null)
             {
                 Lap[] laps = race.GetValidLapsInRace(Pilot);
@@ -803,13 +826,17 @@ namespace UI.Nodes
                     time = playbackTime.Value;
                 }
 
-                if (EventManager.RaceManager.RaceType.HasLaps())
+                Race race = Race;
+                if (!EventManager.RaceManager.CanEdit(race))
+                    return true;
+
+                if (RaceType.HasLaps())
                 {
-                    EventManager.RaceManager.AddManualLap(Pilot, time);
+                    EventManager.RaceManager.AddManualLap(race, Pilot, time);
                 }
                 else
                 {
-                    EventManager.GameManager.AddGamePoint(Pilot, Channel, time);
+                    EventManager.GameManager.AddGamePoint(race, Pilot, Channel, time);
                 }
                 return true;
             }
@@ -843,7 +870,7 @@ namespace UI.Nodes
                         GetLayer<PopupLayer>().Popup(editor);
                     });
 
-                    if (!EventManager.RaceManager.RaceRunning && !EventManager.RaceManager.RaceFinished)
+                    if (ReplayRace == null && !EventManager.RaceManager.RaceRunning && !EventManager.RaceManager.RaceFinished)
                     {
                         mm.AddItem("Remove Pilot", () => { EventManager.RaceManager.RemovePilotFromCurrentRace(Pilot); });
                         mm.AddSubmenu("Change Channel", (c) => 
@@ -869,7 +896,7 @@ namespace UI.Nodes
                         OnFullscreen?.Invoke();
                     });
 
-                    Race r = EventManager.RaceManager.CurrentRace;
+                    Race r = Race;
                     if (r != null)
                     {
                         if (r.Ended)
@@ -989,9 +1016,9 @@ namespace UI.Nodes
             }
 
             bool hasFinished = false;
-            Race race = EventManager.RaceManager.CurrentRace;
+            Race race = Race;
 
-            if (Pilot != null && race != null && (EventManager.RaceManager.RaceType.HasResult()))
+            if (Pilot != null && race != null && RaceType.HasResult())
             {
                 int position;
                 TimeSpan behind;
@@ -999,7 +1026,7 @@ namespace UI.Nodes
 
                 bool showPosition;
 
-                if (EventManager.RaceManager.RaceType == EventTypes.TimeTrial)
+                if (RaceType == EventTypes.TimeTrial)
                 {
                     showPosition = EventManager.LapRecordManager.GetPosition(Pilot, EventManager.Event.Laps, out position, out behindWho, out behind);
 
@@ -1014,7 +1041,7 @@ namespace UI.Nodes
                     showPosition = race.GetTrackPosition(Pilot, out position, out behindWho, out behind);
                 }
 
-                if (Pilot.HasFinished(EventManager))
+                if (Pilot.HasFinished(EventManager, race))
                 {
                     hasFinished = true;
                     bool dnf = EventManager.ResultManager.DNFed(race, Pilot);
@@ -1120,7 +1147,7 @@ namespace UI.Nodes
 
         public override bool OnDrop(MouseInputEvent finalInputEvent, Node node)
         {
-            if (EventManager.RaceManager.CanRunRace)
+            if (ReplayRace == null && EventManager.RaceManager.CanRunRace)
             {
                 ChannelPilotNameNode otherPilotNameNode = node as ChannelPilotNameNode;
                 if (otherPilotNameNode != null && otherPilotNameNode != pilotNameNode)
@@ -1146,11 +1173,11 @@ namespace UI.Nodes
         {
             playbackTime = time;
 
-            Race current = EventManager.RaceManager.CurrentRace;
+            Race current = Race;
             if (current != null && current.Type.HasPoints())
             {
                 Lap l = current.GetLastValidLap(Pilot);
-                if (l != null && Pilot.HasFinished(EventManager))
+                if (l != null && Pilot.HasFinished(EventManager, current))
                 {
                     resultContainer.Visible = l.Detection.Time < playbackTime.Value && l.Number >= current.TargetLaps;
                 }

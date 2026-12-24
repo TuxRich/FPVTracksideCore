@@ -158,6 +158,7 @@ namespace UI.Video
             EventManager.RaceManager.OnLapDetected -= OnChange;
             EventManager.RaceManager.OnLapsRecalculated -= OnChange;
             EventManager.RaceManager.OnLapDisqualified -= OnChange;
+            EventManager.GameManager.OnGamePointChanged -= OnChange;
 
             base.Dispose();
             CleanUp();
@@ -277,6 +278,7 @@ namespace UI.Video
                 PlaybackVideoManager.OnStart += PlaybackVideoManager_OnStart;
 
                 ChannelsGridNode = new ChannelsGridNode(EventManager, PlaybackVideoManager);
+                ChannelsGridNode.ReplayRace = race;
                 ChannelsGridNode.RelativeBounds = new RectangleF(0, 0, 1, 1 - seekBarHeight);
                 AddChild(ChannelsGridNode);
 

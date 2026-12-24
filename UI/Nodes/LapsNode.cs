@@ -38,6 +38,10 @@ namespace UI.Nodes
         public Action<DateTime> OnSeek { get; set; }
         public Action<Pilot, DateTime> OnAddLap { get; set; }
 
+        // The race a replay is of, which isn't the open one when it's in a second window. Otherwise the open race.
+        public Race ReplayRace { get; set; }
+        private Race Race { get { return ReplayRace ?? EventManager.RaceManager.CurrentRace; } }
+
         // When set (by the replay), shows the selected sector's times instead of the laps.
         private SectorSelection sectorSelection;
         public SectorSelection SectorSelection
@@ -180,10 +184,11 @@ namespace UI.Nodes
 
         private int GetLapsPerRowCount()
         {
-            if (!EventManager.RaceManager.RaceType.HasLapCountLimit())
+            Race currentRace = Race;
+            EventTypes raceType = currentRace != null ? currentRace.Type : EventManager.RaceManager.RaceType;
+            if (!raceType.HasLapCountLimit())
                 return 5;
 
-            Race currentRace = EventManager.RaceManager.CurrentRace;
             if (currentRace != null)
             {
                 int laps = currentRace.TargetLaps;
@@ -225,7 +230,7 @@ namespace UI.Nodes
                 UpdateLapCount();
             }
 
-            Race r = EventManager.RaceManager.CurrentRace;
+            Race r = Race;
 
             if (r == null)
                 return;
@@ -388,7 +393,13 @@ namespace UI.Nodes
 
         private void Menu(MouseInputEvent mouseInputEvent, LapNode lapNode)
         {
-            Race race = EventManager.RaceManager.CurrentRace;
+            Race race = Race;
+            if (!EventManager.RaceManager.CanEdit(race))
+                return;
+
+            bool running = race != null && race.Running;
+            bool started = race != null && (race.Running || race.Ended);
+
             int sector = GetSector(race);
             if (sector > 0)
             {
@@ -410,7 +421,7 @@ namespace UI.Nodes
                 mm.AddBlank();
             }
 
-            if (EventManager.RaceManager.RaceRunning)
+            if (running)
             {
                 mm.AddItem("Add Lap Now", () =>
                 {
@@ -432,17 +443,17 @@ namespace UI.Nodes
                         OnAddLap?.Invoke(Pilot, playbackTime.Value);
                 });
             }
-            if (EventManager.RaceManager.RaceStarted)
+            if (started)
             {
                 mm.AddItem("Add Lap time...", () =>
                 {
-                    GetLayer<PopupLayer>().Popup(new AddLapTimeNode(EventManager.RaceManager, Pilot));
+                    GetLayer<PopupLayer>().Popup(new AddLapTimeNode(EventManager.RaceManager, race, Pilot));
                 });
 
                 mm.AddBlank();
 
                
-                if (!EventManager.RaceManager.RaceRunning && EventManager.RaceManager.TimingSystemManager.AllSystems.OfType<IRemoteMarshalUpdatable>().Any(ts => ts.MarshalSupported))
+                if (!running && EventManager.RaceManager.TimingSystemManager.AllSystems.OfType<IRemoteMarshalUpdatable>().Any(ts => ts.MarshalSupported))
                 {
                     mm.AddItem("Edit Laps / Marshal", () =>
                     {
@@ -526,7 +537,7 @@ namespace UI.Nodes
                 }
             }
 
-            if (EventManager.RaceManager.RaceStarted)
+            if (race.Running || race.Ended)
             {
                 mm.AddItem("Edit " + name + " Times", EditLaps);
             }
@@ -556,7 +567,7 @@ namespace UI.Nodes
 
         private void EditLaps(IEnumerable<double> lapsToAdd)
         {
-            Race currentRace = EventManager.RaceManager.CurrentRace;
+            Race currentRace = Race;
             if (currentRace == null)
                 return;
 
@@ -588,7 +599,7 @@ namespace UI.Nodes
 
         private void OpenMarshal()
         {
-            Race currentRace = EventManager.RaceManager.CurrentRace;
+            Race currentRace = Race;
             if (currentRace == null)
                 return;
 
@@ -628,7 +639,7 @@ namespace UI.Nodes
             playbackTime = time;
             if (playbackTime.HasValue)
             {
-                Race r = EventManager.RaceManager.CurrentRace;
+                Race r = Race;
 
                 if (r == null)
                     return;

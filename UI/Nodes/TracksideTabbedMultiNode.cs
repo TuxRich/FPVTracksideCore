@@ -552,7 +552,7 @@ namespace UI.Nodes
             {
                 if (eventManager.RaceManager.CurrentRace != race)
                 {
-                    // Not if it's locked out (open on another PC). Laps added in the replay go to the current race.
+                    // Not if it's locked out (open on another PC).
                     openingReplay = race;
                     bool opened = eventManager.RaceManager.SetRace(race);
                     openingReplay = null;

@@ -114,6 +114,13 @@ namespace RaceLib
             return race != null && race == CurrentRace && (PreRaceStartDelay || race.Running);
         }
 
+        // Whether laps can be added to a race or changed here: one in a replay in a second window needn't be the open race,
+        // and may be open on another PC. Says so if it is.
+        public bool CanEdit(Race race)
+        {
+            return race == null || race == CurrentRace || EventManager.MultiPC.CanOpen(race);
+        }
+
         public bool RaceFinished
         {
             get
@@ -1445,16 +1452,19 @@ namespace RaceLib
 
         public int GetCurrentLapNumber(Pilot pilot)
         {
-            Race currentRace = CurrentRace;
+            return GetCurrentLapNumber(CurrentRace, pilot);
+        }
 
-            if (currentRace == null)
+        private int GetCurrentLapNumber(Race race, Pilot pilot)
+        {
+            if (race == null)
                 return 0;
 
             // Calculate which lap this is in..
-            int lapCount = currentRace.GetValidLapsCount(pilot, true);
+            int lapCount = race.GetValidLapsCount(pilot, true);
 
             // Account for the holeshot
-            if (currentRace.PrimaryTimingSystemLocation == PrimaryTimingSystemLocation.Holeshot)
+            if (race.PrimaryTimingSystemLocation == PrimaryTimingSystemLocation.Holeshot)
             {
                 lapCount--;
             }
@@ -1568,14 +1578,18 @@ namespace RaceLib
 
         public void AddLap(Detection detection)
         {
-            Logger.RaceLog.LogCall(this, detection);
+            AddLap(CurrentRace, detection);
+        }
 
-            Race currentRace = CurrentRace;
+        // Laps can be added by hand to a race that isn't the open one, e.g. from a replay in a second window.
+        private void AddLap(Race race, Detection detection)
+        {
+            Logger.RaceLog.LogCall(this, race, detection);
 
-            if (currentRace == null)
+            if (race == null)
                 return;
 
-            if (!currentRace.Type.HasLaps())
+            if (!race.Type.HasLaps())
                 return;
 
             Event eve = EventManager.Event;
@@ -1590,7 +1604,7 @@ namespace RaceLib
             {
                 // We start the timer before the race start, so just ignore any times in there...
                 // For handicapped pilots, gate against their personal staggered start instead of Race.Start.
-                DateTime pilotStart = currentRace.GetHandicappedStart(detection.Pilot);
+                DateTime pilotStart = race.GetHandicappedStart(detection.Pilot);
                 if (pilotStart > detection.Time)
                 {
                     detection.Valid = false;
@@ -1606,7 +1620,7 @@ namespace RaceLib
                 if (TimesUp)
                 {
                     // Get last lap
-                    Lap last = currentRace.GetValidLapsLast(detection.Pilot, 1).FirstOrDefault();
+                    Lap last = race.GetValidLapsLast(detection.Pilot, 1).FirstOrDefault();
                     if (last != null && last.EndRaceTime > EventManager.Event.RaceLength)
                     {
                         detection.Valid = false;
@@ -1617,7 +1631,7 @@ namespace RaceLib
             Lap lap;
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
             {
-                lap = currentRace.RecordLap(db, detection);
+                lap = race.RecordLap(db, detection);
             }
 
             if (lap != null)
@@ -1663,8 +1677,8 @@ namespace RaceLib
         public void AddManualLapWithRace(Race race, Pilot pilot, DateTime time, int lapNumber)
         {
             Channel c = race.GetChannel(pilot);
-            EventManager.RaceManager.AddLap(new Detection(TimingSystemType.Manual, 0, pilot, c, time, lapNumber, true, 0));
-            EventManager.RaceManager.RecalcuateLaps(pilot, race);
+            AddLap(race, new Detection(TimingSystemType.Manual, 0, pilot, c, time, lapNumber, true, 0));
+            RecalcuateLaps(pilot, race);
         }
 
         // The timing systems that end each sector but the last, which ends with the lap. From every race's split
@@ -1724,27 +1738,25 @@ namespace RaceLib
 
         public void AddManualLap(Pilot pilot, DateTime time)
         {
-            Race currentRace = CurrentRace;
-            if (currentRace == null)
-                return;
-
-            int newLapNumber = GetCurrentLapNumber(pilot) + 1;
-
-            Channel c = currentRace.GetChannel(pilot);
-            EventManager.RaceManager.AddLap(new Detection(TimingSystemType.Manual, 0, pilot, c, time, newLapNumber, true, 0));
-            EventManager.RaceManager.RecalcuateLaps(pilot, currentRace);
+            AddManualLap(CurrentRace, pilot, time);
         }
 
-        public void AddManualLap(Pilot pilot, TimeSpan time)
+        public void AddManualLap(Race race, Pilot pilot, DateTime time)
         {
-            Race currentRace = CurrentRace;
-            if (currentRace == null)
+            if (race == null)
                 return;
 
-            int newLapNumber = GetCurrentLapNumber(pilot) + 1;
+            AddManualLapWithRace(race, pilot, time, GetCurrentLapNumber(race, pilot) + 1);
+        }
 
-            DateTime from = currentRace.Start;
-            Lap last = currentRace.GetValidLaps(pilot, true).LastOrDefault();
+        // A lap that took this long, after the pilot's last.
+        public void AddManualLap(Race race, Pilot pilot, TimeSpan time)
+        {
+            if (race == null)
+                return;
+
+            DateTime from = race.Start;
+            Lap last = race.GetValidLaps(pilot, true).LastOrDefault();
             if (last != null)
             {
                 from = last.Detection.Time;
@@ -1760,9 +1772,7 @@ namespace RaceLib
                 dateTime = DateTime.MaxValue;
             }
 
-            Channel c = currentRace.GetChannel(pilot);
-            EventManager.RaceManager.AddLap(new Detection(TimingSystemType.Manual, 0, pilot, c, dateTime, newLapNumber, true, 0));
-            EventManager.RaceManager.RecalcuateLaps(pilot, currentRace);
+            AddManualLap(race, pilot, dateTime);
         }
 
         public IEnumerable<Race> FindRaces(IEnumerable<Tuple<Pilot, Channel>> pcs)

@@ -113,10 +113,14 @@ namespace RaceLib.Game
 
         public void AddGamePoint(Pilot pilot, Channel channel, DateTime time)
         {
-            Race race = CurrentRace;
+            AddGamePoint(CurrentRace, pilot, channel, time);
+        }
+
+        public void AddGamePoint(Race race, Pilot pilot, Channel channel, DateTime time)
+        {
             if (race == null)
                 return;
-            int totalPoints = GetCurrentGamePoints(channel);
+            int totalPoints = GetGamePoints(race, channel);
             int remaining = Math.Max(0, GameType.TargetPoints - totalPoints);
 
             if (remaining == 0)
@@ -125,6 +129,10 @@ namespace RaceLib.Game
 
             GamePoint gp = race.AddGamePoint(pilot, channel, time);
             OnGamePointChanged?.Invoke(gp);
+
+            // The rest is about who's winning the open race, and this one's in a replay in a second window.
+            if (race != CurrentRace)
+                return;
 
             totalPoints = GetCurrentGamePoints(channel);
 
@@ -149,9 +157,8 @@ namespace RaceLib.Game
             }
         }
 
-        public void RemoveGamePoint(Channel channel)
+        public void RemoveGamePoint(Race race, Channel channel)
         {
-            Race race = CurrentRace;
             if (race != null)
             {
                 race.RemoveGamePoint(channel);

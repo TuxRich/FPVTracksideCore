@@ -81,6 +81,10 @@ namespace UI.Nodes
 
         public bool Replay { get; private set; }
 
+        // The race a replay is of. It isn't the open one when it's in a second window, and then stays as it is whichever
+        // race is opened or flown.
+        public Race ReplayRace { get; set; }
+
         public bool ForceReOrder { get; private set; }
         public ReOrderTypes ReOrderType { get; private set; }
         private DateTime reOrderRequest;
@@ -200,24 +204,36 @@ namespace UI.Nodes
 
         private void RaceManager_OnRaceChanged(Race race)
         {
+            if (ReplayRace != null)
+                return;
+
             ClearPilots();
             Reorder();
         }
 
         private void RaceManager_OnRaceEnd(Race race)
         {
+            if (ReplayRace != null)
+                return;
+
             SetAssignedVisible(true);
             Reorder();
         }
 
         private void RaceManager_OnRaceStart(Race race)
         {
+            if (ReplayRace != null)
+                return;
+
             bool isRace = EventManager.RaceManager.RaceType != EventTypes.Freestyle;
             SetLapsVisiblity(isRace);
         }
 
         private void RaceManager_OnRaceClear(Race race)
         {
+            if (ReplayRace != null)
+                return;
+
             ClearPilots();
         }
        
@@ -226,7 +242,7 @@ namespace UI.Nodes
             ClearPilots();
             Reorder();
 
-            Race r = EventManager.RaceManager.CurrentRace;
+            Race r = ReplayRace ?? EventManager.RaceManager.CurrentRace;
             if (r != null)
             {
                 AddPilots(r.PilotChannelsSafe);
@@ -487,6 +503,9 @@ namespace UI.Nodes
 
         public void OnRaceManagerAddPilot(PilotChannel pilotChannel)
         {
+            if (ReplayRace != null)
+                return;
+
             AddPilots(pilotChannel);
         }
 
@@ -553,7 +572,7 @@ namespace UI.Nodes
                 ChannelNodeBase channelNodeBase = null;
 
                 ChannelVideoInfo ci = channelInfos.FirstOrDefault(cia => cia.Channel == c);
-                Color color = EventManager.GetCurrentRaceChannelColor(c);
+                Color color = EventManager.GetRaceChannelColor(ReplayRace ?? EventManager.RaceManager.CurrentRace, c);
 
                 if (ci != null)
                 {
@@ -572,6 +591,7 @@ namespace UI.Nodes
                     channelNodeBase.Init();
                 }
 
+                channelNodeBase.ReplayRace = ReplayRace;
                 channelNodeBase.RelativeBounds = new RectangleF(0.45f, 0.45f, 0.1f, 0.1f);
                 channelNodeBase.OnClick += (mie) =>
                 {
@@ -614,6 +634,9 @@ namespace UI.Nodes
 
         public void RemovePilot(PilotChannel pc)
         {
+            if (ReplayRace != null)
+                return;
+
             RemovePilot(pc.Pilot);
         }
 

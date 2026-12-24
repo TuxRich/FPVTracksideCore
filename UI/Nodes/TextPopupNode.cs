@@ -117,8 +117,8 @@ namespace Composition.Nodes
 
         private Action<Pilot, TimeSpan> addLapCallback;
 
-        public AddLapTimeNode(RaceManager racemanager, Pilot pilot)
-            : this(pilot, racemanager.AddManualLap)
+        public AddLapTimeNode(RaceManager racemanager, Race race, Pilot pilot)
+            : this(pilot, (p, time) => racemanager.AddManualLap(race, p, time))
         {
         }
 

@@ -26,8 +26,21 @@ namespace Timing
         private Thread connector;
         private bool disposing;
 
+        // Timers that dropped out while detecting and have come back, until they're detecting again.
+        private readonly List<ITimingSystem> toRestart = new List<ITimingSystem>();
+        private readonly HashSet<ITimingSystem> restartFailed = new HashSet<ITimingSystem>();
+
+        // Held while timers are being started, so a race isn't started on one that's being started again.
+        private readonly object startLocker = new object();
+        private volatile int detectionNumber;
+        private StartMetaData lastStartMetaData;
+
         public event Action<int> OnConnected;
         public event System.Action OnDisconnected;
+
+        // A timer that dropped out while detecting is connected again, but couldn't be started. It's tried again until it
+        // can be, and only then counts for OnConnected.
+        public event Action<ITimingSystem> OnRestartFailed;
 
         public event System.Action<ITimingSystem> OnDataReceived;
         public event System.Action OnDataSent;
@@ -199,7 +212,6 @@ namespace Timing
             }
 
             detectionRunning = false;
-            connector = null;
 
             OnInitialise?.Invoke();
         }
@@ -312,17 +324,34 @@ namespace Timing
                         {
                             if (timingSystem.Connect())
                             {
-                                if (!(timingSystem is IRaceControlTimingSystem))
-                                {
-                                    newlyConnected++;
-                                    lastLoopState = true;
-                                }
+                                bool detecting = detectionRunning;
                                 Logger.TimingLog.Log(this, "Connected", timingSystem, Logger.LogType.Notice);
 
-                                timingSystem.OnConnected(detectionRunning);
+                                if (!(timingSystem is IRaceControlTimingSystem))
+                                {
+                                    lastLoopState = true;
+                                    if (detecting)
+                                    {
+                                        lock (toRestart)
+                                        {
+                                            if (!toRestart.Contains(timingSystem))
+                                            {
+                                                toRestart.Add(timingSystem);
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        newlyConnected++;
+                                    }
+                                }
+
+                                timingSystem.OnConnected(detecting);
                             }
                         }
                     }
+
+                    newlyConnected += RestartDetection();
 
                     if (newlyConnected > 0)
                     {
@@ -349,6 +378,118 @@ namespace Timing
             }
         }
 
+        // Starts the timers that have dropped out and come back while detecting, and only those. The others never stopped,
+        // and starting one again loses the laps crossed while it does: a LapRF sets its clock again, which can take seconds.
+        // Returns how many are detecting again.
+        private int RestartDetection()
+        {
+            int restarted = 0;
+
+            ITimingSystem[] timingSystems;
+            lock (toRestart)
+            {
+                timingSystems = toRestart.ToArray();
+            }
+
+            foreach (ITimingSystem timingSystem in timingSystems)
+            {
+                if (disposing)
+                    break;
+
+                bool failed = false;
+                lock (startLocker)
+                {
+                    lock (toRestart)
+                    {
+                        // Started with a new race in the meantime.
+                        if (!toRestart.Contains(timingSystem))
+                        {
+                            restarted++;
+                            continue;
+                        }
+
+                        // Dropped out again: it's added again when it's back.
+                        if (!timingSystem.Connected)
+                        {
+                            toRestart.Remove(timingSystem);
+                            continue;
+                        }
+                    }
+
+                    int number = detectionNumber;
+                    bool started = !detectionRunning || StartAgain(timingSystem);
+
+                    // The race was over before it was started, or while it was being.
+                    if (!detectionRunning || number != detectionNumber)
+                    {
+                        End(timingSystem, EndDetectionType.Normal);
+                        started = true;
+                    }
+
+                    if (started)
+                    {
+                        lock (toRestart)
+                        {
+                            toRestart.Remove(timingSystem);
+                        }
+                        restartFailed.Remove(timingSystem);
+                        restarted++;
+                    }
+                    else
+                    {
+                        failed = restartFailed.Add(timingSystem);
+                    }
+                }
+
+                if (failed)
+                {
+                    Logger.TimingLog.Log(this, "Connected again, but couldn't be started. Trying again until it can be", timingSystem, Logger.LogType.Error);
+                    OnRestartFailed?.Invoke(timingSystem);
+                }
+            }
+            return restarted;
+        }
+
+        private bool StartAgain(ITimingSystem timingSystem)
+        {
+            Logger.TimingLog.LogCall(this, timingSystem);
+            try
+            {
+                // Its share of the channels, as SetListeningFrequencies gave it.
+                IEnumerable<ListeningFrequency> frequencies = LastListeningFrequencies;
+                int index = Array.IndexOf(PrimeSystems, timingSystem);
+                if (index >= 0)
+                {
+                    frequencies = LastListeningFrequencies.Split(PrimeSystems.Length).ElementAtOrDefault(index);
+                }
+
+                OnDataSent?.Invoke();
+                if (frequencies != null && !timingSystem.SetListeningFrequencies(frequencies))
+                    return false;
+
+                DateTime now = DateTime.Now;
+                if (!timingSystem.StartDetection(ref now, lastStartMetaData))
+                    return false;
+
+                OnDataReceived?.Invoke(timingSystem);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Logger.TimingLog.LogException(this, e);
+                return false;
+            }
+        }
+
+        // Connected, but not detecting with the others yet.
+        public bool IsRestarting(ITimingSystem timingSystem)
+        {
+            lock (toRestart)
+            {
+                return toRestart.Contains(timingSystem);
+            }
+        }
+
         public bool StartDetection(ref DateTime start)
         {
             return StartDetection(ref start, new StartMetaData(Guid.Empty, 0, 0, "", ""));
@@ -361,6 +502,23 @@ namespace Timing
             if (PrimeSystems == null || !PrimeSystems.Any())
                 return false;
 
+            lock (startLocker)
+            {
+                return StartAll(ref start, startMetaData);
+            }
+        }
+
+        private bool StartAll(ref DateTime start, StartMetaData startMetaData)
+        {
+            // All of them are started here.
+            lock (toRestart)
+            {
+                toRestart.Clear();
+            }
+            restartFailed.Clear();
+
+            lastStartMetaData = startMetaData;
+            detectionNumber++;
             detectionRunning = true;
             OnDataSent?.Invoke();
 
@@ -431,17 +589,22 @@ namespace Timing
 
             foreach (ITimingSystem timingSystem in TimingSystems)
             {
-                try
+                End(timingSystem, type);
+            }
+        }
+
+        private void End(ITimingSystem timingSystem, EndDetectionType type)
+        {
+            try
+            {
+                if (timingSystem.EndDetection(type))
                 {
-                    if (timingSystem.EndDetection(type))
-                    {
-                        OnDataReceived?.Invoke(timingSystem);
-                    }
+                    OnDataReceived?.Invoke(timingSystem);
                 }
-                catch (Exception e)
-                {
-                    Logger.TimingLog.LogException(this, e);
-                }
+            }
+            catch (Exception e)
+            {
+                Logger.TimingLog.LogException(this, e);
             }
         }
 

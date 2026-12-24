@@ -157,6 +157,12 @@ namespace UI
                 SoundManager.TimingSystemDisconnected();
             };
 
+            EventManager.RaceManager.TimingSystemManager.OnRestartFailed += (timingSystem) =>
+            {
+                SoundManager.TimingSystemDisconnected();
+                PopupOutsideRace(timingSystem.Name + " dropped out while timing. It was connected again at " + DateTime.Now.ToString("HH:mm:ss") + ", but couldn't be started straight away. Check for missing laps.");
+            };
+
             EventManager.RaceManager.TimingSystemManager.RaceStartRequest += () =>
             {
                 PlatformTools.Invoke(() =>

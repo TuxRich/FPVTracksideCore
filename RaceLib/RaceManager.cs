@@ -313,7 +313,6 @@ namespace RaceLib
 
             TimingSystemManager = new TimingSystemManager(eventManager.Profile);
             TimingSystemManager.DetectionEvent += OnDetection;
-            TimingSystemManager.OnConnected += OnTimingSystemReconnect;
             TimingSystemManager.MarshallEvent += OnRaceMarshal;
 
             races = new List<Race>();
@@ -2206,20 +2205,6 @@ namespace RaceLib
             }
 
             return false;
-        }
-
-        private void OnTimingSystemReconnect(int count)
-        {
-            Logger.RaceLog.LogCall(this, "Timing system reconnect. Count: " + count);
-            if (RaceRunning)
-            {
-                Logger.RaceLog.LogCall(this, CurrentRace, "Starting detection again..");
-                if (SetListeningFrequencies(CurrentRace))
-                {
-                    DateTime now = DateTime.Now;
-                    StartDetection(ref now);
-                }
-            }
         }
 
         public void GenerateResults(DummyTimingSystem dummyTimingSystem, Race race, bool finish)

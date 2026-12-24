@@ -290,6 +290,13 @@ namespace UI.Nodes
                 Name = "?";
             }
 
+            // Back after dropping out during a race, but the race isn't being timed on it.
+            if (TimingSystem != null && TimingSystem.Connected && TimingSystemManager.IsRestarting(TimingSystem))
+            {
+                SetStatus("Restart", false);
+                return;
+            }
+
             StatusItem[] statuses = TimingSystem.Status.ToArray();
 
             if (statuses == null || !statuses.Any())

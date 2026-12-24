@@ -60,6 +60,9 @@ namespace UI
 
         private void WorkQueue_BeforeStart(WorkItem obj)
         {
+            // Added as the job before it finished, which hid this.
+            Visible = true;
+
             progressBar.Progress = WorkQueue.Progress;
             LoadingText.Text = Translator.Get("Loading." + obj.Name, obj.Name);
 
@@ -85,7 +88,6 @@ namespace UI
         private void WorkQueue_OnEnqueue()
         {
             Visible = true;
-            progressBar.Progress = WorkQueue.Progress;
         }
 
         public override void Dispose()

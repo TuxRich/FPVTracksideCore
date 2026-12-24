@@ -77,13 +77,13 @@ namespace Tools
             mutex = new AutoResetEvent(false);
             disposing = false;
 
+            queue = new Queue<WorkItem>();
+            NeedWorkDone = false;
+
             thread = new Thread(Do);
             thread.Name = name;
             Name = name;
             thread.Start();
-
-            queue = new Queue<WorkItem>();
-            NeedWorkDone = false;
         }
 
         public void Dispose()
@@ -110,16 +110,17 @@ namespace Tools
 
         public void Enqueue(WorkItem item)
         {
+            // Before it's in the queue: a quick job can be over before this returns, and what's shown for it on OnEnqueue
+            // is taken away on OnCompleteLast.
+            OnEnqueue?.Invoke();
+
             lock (queue)
             {
                 queue.Enqueue(item);
+                MaxQueueLength++;
+                NeedWorkDone = true;
             }
-            MaxQueueLength++;
-
-            NeedWorkDone = true;
             mutex.Set();
-            
-            OnEnqueue?.Invoke();
         }
 
         private void Do()
@@ -183,14 +184,6 @@ namespace Tools
 
                         next.Action();
                         result = true;
-                        lock (queue)
-                        {
-                            if (!queue.Any())
-                            {
-                                NeedWorkDone = false;
-                                MaxQueueLength = 0;
-                            }
-                        }
                     }
                 }
                 catch (ThreadAbortException)
@@ -209,15 +202,28 @@ namespace Tools
                     }
                 }
 
+                CheckComplete();
                 doingOne = false;
                 return result;
             }
             else
             {
-                NeedWorkDone = false;
-                MaxQueueLength = 0;
+                CheckComplete();
                 doingOne = false;
                 return false;
+            }
+        }
+
+        // Locked, or a job added in the meantime would be left waiting for the next one.
+        private void CheckComplete()
+        {
+            lock (queue)
+            {
+                if (!queue.Any())
+                {
+                    NeedWorkDone = false;
+                    MaxQueueLength = 0;
+                }
             }
         }
 

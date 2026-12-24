@@ -102,6 +102,15 @@ namespace UI.Nodes.Rounds
 
         public abstract bool HasResult();
 
+        // The table's settings are the stage's. The round only refers to it.
+        protected void SaveStage()
+        {
+            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
+            {
+                db.Update(Stage);
+            }
+        }
+
         public override bool IsRoundInStage()
         {
             return Stage != null;

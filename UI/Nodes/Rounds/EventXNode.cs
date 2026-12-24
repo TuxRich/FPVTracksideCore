@@ -381,14 +381,6 @@ namespace UI.Nodes.Rounds
             return heading.Text;
         }
 
-        protected void SaveRound()
-        {
-            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
-            {
-                db.Update(Round);
-            }
-        }
-
         public virtual IEnumerable<Pilot> GetOrderedPilots()
         {
             return EventManager.Event.Pilots;

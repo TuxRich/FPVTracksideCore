@@ -19,6 +19,8 @@ namespace DB.JSON
 
         public bool LapCountAfterRound { get; set; }
 
+        public bool PackCountAfterRound { get; set; }
+
         public string SheetFormatFilename { get; set; }
 
         public string ScriptFormatFilename { get; set; }

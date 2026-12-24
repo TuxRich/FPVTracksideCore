@@ -222,7 +222,7 @@ namespace UI.Nodes.Rounds
             GetLayer<PopupLayer>().Popup(editor);
             editor.OnOK += (a) =>
             {
-                SaveRound();
+                SaveStage();
                 EventManager.ResultManager.Recalculate(Round);
                 Refresh();
             };

@@ -1252,10 +1252,11 @@ namespace RaceLib
             return null;
         }
 
+        // Not a finished race: it was flown to the lap count it has, and its results go by it.
         public void SetTargetLaps(int laps)
         {
             Race current = CurrentRace;
-            if (current != null)
+            if (current != null && !current.Ended)
             {
                 current.TargetLaps = laps;
                 using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
@@ -1416,6 +1417,12 @@ namespace RaceLib
                 EventManager.ResultManager.ClearPoints(race);
                 EventManager.GameManager.ClearRace(race);
                 TimingSystemManager.RaceReset(race.ID);
+
+                // It's flown again to the event's lap count, as a race that's opened to be flown is.
+                if (race == CurrentRace)
+                {
+                    SetTargetLaps(EventManager.Event.Laps);
+                }
 
                 OnRaceReset?.Invoke(race);
             }

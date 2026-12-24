@@ -718,6 +718,9 @@ namespace Composition.Nodes
             if (existing != null)
             {
                 changes.Remove(existing);
+
+                // What it was when the editor was opened. The new one only knows what it was when its item was last selected.
+                newChange = new Change(newChange.Object, newChange.PropertyInfo, existing.OriginalValue, newChange.NewValue);
             }
 
             changes.Add(newChange);
@@ -807,6 +810,12 @@ namespace Composition.Nodes
 
         protected void CancelButton_OnClick(MouseInputEvent mie)
         {
+            // First, as a box sets what's typed in it when it loses the keyboard. That was after the changes had been undone.
+            if (CompositorLayer != null)
+            {
+                CompositorLayer.FocusedNode = null;
+            }
+
             foreach (Change c in changes)
             {
                 try
